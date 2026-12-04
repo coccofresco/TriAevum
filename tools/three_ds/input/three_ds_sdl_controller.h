@@ -74,10 +74,28 @@ inline bool IsFullSdlGamepad(SDL_GameController* controller) {
            SDL_GameControllerHasAxis(controller, SDL_CONTROLLER_AXIS_RIGHTY) == SDL_TRUE;
 }
 
+// Steam Input's virtual gamepad: the pad that carries the player's Steam
+// layout and remaps. SDL can also list the physical pad behind it (Steam's
+// SDL_GAMECONTROLLER_IGNORE_DEVICES does not reliably reach the runtime);
+// that twin reads the raw buttons.
+inline bool IsSteamVirtualGamepad(SDL_GameController* controller) {
+#if SDL_VERSION_ATLEAST(2, 0, 6)
+    return SDL_GameControllerGetVendor(controller) == kUsbVendorValve &&
+           SDL_GameControllerGetProduct(controller) == kValveSteamVirtualGamepad;
+#else
+    return false;
+#endif
+}
+
 inline SdlControllerSelection ResolveSdlController(
     const std::unordered_map<std::int32_t, SDL_GameController*>& connected,
     std::string_view guid, std::string_view serial, std::int32_t previousInstance) {
     SdlControllerSelection result;
+    [[maybe_unused]] bool steamInput = false;
+    for (const auto& [id, controller] : connected) {
+        if (controller && SDL_GameControllerGetAttached(controller) == SDL_TRUE && IsSteamVirtualGamepad(controller))
+            steamInput = true;
+    }
     for (const auto& [id, controller] : connected) {
         if (!controller || SDL_GameControllerGetAttached(controller) != SDL_TRUE) continue;
         char text[33]{};
@@ -105,12 +123,32 @@ inline SdlControllerSelection ResolveSdlController(
         // system device opened first would otherwise be the lowest instance
         // and win the automatic selection over the real pad.
         device.Rank = IsFullSdlGamepad(controller) ? 1 : 0;
+#else
+        // While Steam Input runs, its virtual pads win over the physical
+        // pads they stand in for, so the Steam layout applies.
+        device.Rank = steamInput && IsSteamVirtualGamepad(controller) ? 1 : 0;
 #endif
         result.Devices.push_back(std::move(device));
     }
     std::sort(result.Devices.begin(), result.Devices.end(), [](const auto& a, const auto& b) {
         return a.InstanceId < b.InstanceId;
     });
+    // The pad in use takes over from an idle one: Steam Input lists a virtual
+    // pad per controller (the Deck's own controls first), and a Steam
+    // Controller's pad would otherwise never be chosen. A lower-ranked pad
+    // (the physical twin of a Steam pad) never takes over, and any explicit
+    // preference still decides.
+    std::int32_t topRank = 0;
+    for (const auto& device : result.Devices) topRank = std::max(topRank, device.Rank);
+    const auto previous = connected.find(previousInstance);
+    if (previous == connected.end() || !IsSdlControllerActive(previous->second)) {
+        for (const auto& device : result.Devices) {
+            if (device.Rank == topRank && IsSdlControllerActive(connected.at(device.InstanceId))) {
+                previousInstance = device.InstanceId;
+                break;
+            }
+        }
+    }
     result.InstanceId = SelectControllerDevice(result.Devices, guid, serial, previousInstance);
     for (auto& device : result.Devices) device.Selected = device.InstanceId == result.InstanceId;
     if (result.InstanceId >= 0) result.Controller = connected.at(result.InstanceId);

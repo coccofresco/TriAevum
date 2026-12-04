@@ -416,9 +416,10 @@ struct DeviceDescriptor {
     // SDL reports a rumble motor on the pad.
     bool HasRumble = false;
     // Automatic selection prefers the highest rank (ties: the attached active
-    // device, else the lowest instance). 0 everywhere except Android, where a
-    // pad with both sticks ranks 1 over TV remotes, D-pad-only and system
-    // devices that SDL's automatic Android mapping also makes game controllers.
+    // device, else the lowest instance). On Android a pad with both sticks
+    // ranks 1 over TV remotes, D-pad-only and system devices that SDL's
+    // automatic Android mapping also makes game controllers; elsewhere a Steam
+    // Input virtual pad ranks 1 over the physical pads Steam stands in for.
     std::int32_t Rank = 0;
 };
 
