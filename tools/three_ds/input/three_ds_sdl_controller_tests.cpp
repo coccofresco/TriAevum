@@ -228,6 +228,40 @@ int main(int argc, char** argv) try {
     detach(again);
     for (auto* pad : {xboxPad, dualSense, oddPad, again}) SDL_GameControllerClose(pad);
     {
+        // Steam Input: a physical pad SDL still lists (enumerated first) loses
+        // to Steam's virtual pads, and the virtual pad in use (a Steam
+        // Controller's, after the Deck's own) takes over from an idle one.
+        auto* physical = attach(kUsbVendorMicrosoft, 0x02E0, "Xbox One S Controller");
+        auto* deckPad = attach(kUsbVendorValve, kValveSteamVirtualGamepad, "Steam Virtual Gamepad");
+        auto* steamControllerPad = attach(kUsbVendorValve, kValveSteamVirtualGamepad, "Steam Virtual Gamepad");
+        const std::unordered_map<std::int32_t, SDL_GameController*> steamPads{
+            {instanceOf(physical), physical}, {instanceOf(deckPad), deckPad},
+            {instanceOf(steamControllerPad), steamControllerPad}};
+        Require(ResolveSdlController(steamPads, "", "", -1).InstanceId == instanceOf(deckPad),
+                "the physical twin of a Steam Input pad won the automatic selection");
+        const auto press = [](SDL_GameController* pad, Uint8 state) {
+            SDL_JoystickSetVirtualButton(SDL_GameControllerGetJoystick(pad), SDL_CONTROLLER_BUTTON_A, state);
+            SDL_GameControllerUpdate();
+        };
+        press(steamControllerPad, 1);
+        Require(ResolveSdlController(steamPads, "", "", instanceOf(deckPad)).InstanceId ==
+                    instanceOf(steamControllerPad),
+                "the Steam Input pad in use did not take over from the idle one");
+        press(steamControllerPad, 0);
+        Require(ResolveSdlController(steamPads, "", "", instanceOf(steamControllerPad)).InstanceId ==
+                    instanceOf(steamControllerPad),
+                "an idle selected pad was dropped");
+        press(physical, 1);
+        Require(ResolveSdlController(steamPads, "", "", instanceOf(steamControllerPad)).InstanceId ==
+                    instanceOf(steamControllerPad),
+                "a physical pad behind Steam Input bypassed the Steam layout");
+        press(physical, 0);
+        for (auto* pad : {physical, deckPad, steamControllerPad}) {
+            detach(pad);
+            SDL_GameControllerClose(pad);
+        }
+    }
+    {
         // Rumble on the borrowed pad: a pad with motors reports them and
         // receives the resolved values; one without reports none and plays
         // nothing; Off never reaches the pad.
