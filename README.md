@@ -1,5 +1,7 @@
 # TriAevum — Echoes of Time & Moonfall Curse
 
+[![Listed on Reversed with AI](https://reversedwithai.com/badge.svg)](https://reversedwithai.com/p/triaevum-ocarina-majora-3ds-recomp-claude)
+
 <p align="center">
   <img src="docs/images/beta12-title.jpg" width="100%" alt="The Ocarina of Time 3D title logo over Hyrule Field at dawn, with Link and Epona by the river">
 </p>
