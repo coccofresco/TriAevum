@@ -49,8 +49,10 @@ fn decode(raw: &[u8]) -> Result<Vec<Token>> {
         let count = match cmd {
             0 | 1 | 2 | 0x1e | 0x27 | 0x28 | 0x2c | 0x34 | 0x38 => 0,
             0x25 | 0x26 | 0x29 | 0x2b | 0x2f | 0x31 | 0x3a => 2,
+            // The extended control's u32 argument is 4-aligned, as message starts are:
+            // zero padding follows the command only when it ends off a 4-byte boundary.
             0x32 => {
-                if at != 4 {
+                if at % 4 != 0 {
                     if raw.get(at..at + 2) != Some(&[0, 0]) {
                         return Err(bad("extended alignment"));
                     }
@@ -100,7 +102,7 @@ fn encode(tokens: &[Token]) -> Vec<u8> {
                     out.push(0);
                 }
                 out.extend(cmd.to_le_bytes());
-                if *cmd == 0x32 && out.len() != 4 {
+                if *cmd == 0x32 && out.len() % 4 != 0 {
                     out.extend([0, 0]);
                 }
                 out.extend(args);
@@ -246,7 +248,7 @@ pub fn archive(data: &[u8], mask: u32) -> Result<BTreeMap<u16, Message<'_>>> {
         let id = word(data, at)?;
         let offset = dword(data, at + 12)? as usize;
         let size = dword(data, at + 16)? as usize;
-        if previous.is_some_and(|p| id <= p) || offset < 16 + 20 * count || offset % 2 != 0 || size == 0 {
+        if previous.is_some_and(|p| id <= p) || offset < 16 + 20 * count || offset % 4 != 0 || size == 0 {
             return Err(bad("invalid record"));
         }
         let bytes = data
@@ -572,7 +574,9 @@ pub fn prepare(data: &[u8], mask: u32, spec: &Value) -> Result<(Vec<u8>, Vec<Val
     let table_end = 16 + native.len() * 20;
     let mut packed = data[..table_end].to_vec();
     for (i, (id, source)) in native.iter().enumerate() {
-        if packed.len() % 2 != 0 {
+        // The guest aligns the extended control's argument by address, so every
+        // message keeps the 4-byte start the native archives give it.
+        while packed.len() % 4 != 0 {
             packed.push(0);
         }
         let offset = packed.len();
@@ -633,9 +637,48 @@ mod tests {
             Token::Control(0, vec![]),
         ];
         assert_eq!(decode(&encode(&t)).unwrap(), t);
+        // An extended control whose argument already falls on a 4-byte boundary
+        // carries no padding (native English message 0x05ec).
+        let aligned = b"abcd\x7f\0\x32\0\x40\x09\0\x01\x7f\0\0\0".to_vec();
+        let t = decode(&aligned).unwrap();
+        assert_eq!(t[1], Token::Control(0x32, 0x0100_0940u32.to_le_bytes().to_vec()));
+        assert_eq!(encode(&t), aligned);
         let data = fixture();
         for n in 0..36 {
             assert!(archive(&data[..n], 16).is_err());
         }
+    }
+    #[test]
+    fn prepared_messages_stay_four_byte_aligned() {
+        // A 6-byte message followed by one that opens with an extended control:
+        // packed at a 2-byte boundary, the guest would start it two bytes late.
+        let first = encode(&[Token::Text("Hi".into()), Token::Control(0, vec![])]);
+        let voiced = vec![
+            Token::Control(0x32, 0x0100_073bu32.to_le_bytes().to_vec()),
+            Token::Text("How about it?".into()),
+            Token::Control(0, vec![]),
+        ];
+        let second = encode(&voiced);
+        assert_eq!(first.len(), 6);
+        let mut data = b"GMSG\x01\0\0\0".to_vec();
+        for v in [2u32, 16] {
+            data.extend(v.to_le_bytes());
+        }
+        for (id, offset, size) in [(1u16, 56u32, first.len()), (2, 64, second.len())] {
+            data.extend(id.to_le_bytes());
+            data.extend([0, 0]);
+            for v in [0u32, 0, offset, size as u32] {
+                data.extend(v.to_le_bytes());
+            }
+        }
+        data.extend(&first);
+        data.extend([0, 0]);
+        data.extend(&second);
+        let (packed, _) = prepare(&data, 16, &json!({"language_mask": 16, "prices": []})).unwrap();
+        let messages = archive(&packed, 16).unwrap();
+        for i in 0..2 {
+            assert_eq!(dword(&packed, 16 + i * 20 + 12).unwrap() % 4, 0);
+        }
+        assert_eq!(decode(messages[&2].bytes).unwrap(), voiced);
     }
 }
