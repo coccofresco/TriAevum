@@ -3055,13 +3055,16 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         // Placed elements - HUD, minimap, dialogue, menus, the file-select
         // screen - also draw over the scene with a whole-target viewport, but
         // cover only part of it: they stay `Ui` and keep the uniform native
-        // canvas that their layout and pointer mapping depend on.
+        // canvas that their layout and pointer mapping depend on. A padded
+        // top-screen target (MM3D's 512 for 480 samples) is covered by a
+        // viewport over its presented samples, as its scene draws are.
         const float viewportRight = draw.ViewportX + draw.ViewportWidth;
         const float viewportBottom = draw.ViewportY + draw.ViewportHeight;
         Renderer3ds::PicaUiFrameContentEvidence frameContent;
         frameContent.CoversWholeTarget =
             draw.ViewportX <= 0.0F && draw.ViewportY <= 0.0F &&
-            viewportRight >= static_cast<float>(draw.FramebufferWidth) &&
+            viewportRight >= static_cast<float>(Extension::NativePresentedStorageWidth(
+                                 {draw.FramebufferWidth, draw.FramebufferHeight})) &&
             viewportBottom >= static_cast<float>(draw.FramebufferHeight);
         const bool wholeTargetUi =
             draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui &&

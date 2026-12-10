@@ -62,6 +62,13 @@ inline constexpr std::uint32_t kNativeTopScreenMaximumStorageWidth = 512U;
            guestExtent.Height == kNativeTopScreenPhysicalHeight;
 }
 
+// The samples a target presents along storage X: a padded top-screen target
+// presents its 480 and never the padding past them, so a viewport over those
+// 480 covers the whole screen. Any other target presents its whole width.
+[[nodiscard]] inline std::uint32_t NativePresentedStorageWidth(RenderExtent guestExtent) noexcept {
+    return IsNativeTopScreenTarget(guestExtent) ? kNativeTopScreenPhysicalWidth : guestExtent.Width;
+}
+
 // The largest native-aspect (400:240) extent inside an output: the top
 // screen of a title that does not widen its projection is presented there.
 [[nodiscard]] inline RenderExtent FitNativeTopScreenAspect(RenderExtent output) noexcept {
