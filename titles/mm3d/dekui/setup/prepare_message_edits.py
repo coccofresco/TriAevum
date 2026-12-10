@@ -67,7 +67,7 @@ def decode(raw):
             result.append((command, argument, *forms))
             continue
         if command == 0x32:
-            if i != 4:
+            if i % 4:
                 if raw[i:i + 2] != b'\0\0':
                     raise ValueError('Bad extended control alignment')
                 i += 2
@@ -108,7 +108,7 @@ def encode(tokens):
             if len(result) & 1:
                 result.append(0)
         elif token[0] == 0x32:
-            if len(result) != 4:
+            if len(result) % 4:
                 result.extend(b'\0\0')
             result.extend(struct.pack('<I', token[1]))
         else:
