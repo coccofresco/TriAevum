@@ -2867,6 +2867,11 @@ TEST(Oot3dRenderResolution,
     EXPECT_EQ(fittedTopScreen.Height, 1800U);
     EXPECT_FALSE(IsNativeTopScreenTarget({1024U, 400U}));
     EXPECT_FALSE(IsNativeTopScreenTarget({512U, 512U}));
+    // A padded top screen presents its 480 samples, never the padding.
+    EXPECT_EQ(NativePresentedStorageWidth({512U, 400U}), 480U);
+    EXPECT_EQ(NativePresentedStorageWidth({480U, 400U}), 480U);
+    EXPECT_EQ(NativePresentedStorageWidth({240U, 320U}), 240U);
+    EXPECT_EQ(NativePresentedStorageWidth({1024U, 400U}), 1024U);
 }
 
 TEST(Oot3dRenderResolution,
