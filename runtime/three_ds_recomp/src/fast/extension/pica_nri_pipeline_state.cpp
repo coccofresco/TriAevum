@@ -22,8 +22,12 @@ bool IsFloatColorFormat(VkFormat format) {
 void SetPicaAbOverride(uint32_t switches) { gPicaAbOverride = switches; }
 uint32_t PicaAbOverride() { return gPicaAbOverride; }
 using Renderer3ds::kPicaColorAttachmentCount;
+// The native target is D24S8 and titles mask with its stencil (MM3D's Lens of
+// Truth hides illusory walls inside the lens with an EQUAL test against it). A
+// depth-only attachment passes every stencil test and drops every stencil
+// write, so a format with stencil comes first; D32_SFLOAT only as a last resort.
 VkFormat FindPicaDepthFormat(VkPhysicalDevice physicalDevice) {
-    for (auto format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT}) {
+    for (auto format : {VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT}) {
         VkFormatProperties properties{};
         vkGetPhysicalDeviceFormatProperties(physicalDevice, format, &properties);
         constexpr auto required = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
