@@ -753,7 +753,11 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
                 PrepareNativePicaTargetAttachments(*copySource);
                 effectGuideTarget = copySource;
             }
-        } else if (!effectPlan.Graph.Attachments.NativeColorOnly()) {
+        } else if (!effectPlan.Graph.Attachments.NativeColorOnly() ||
+                   effectPlan.Enabled(Extension::DisplayEffectPass::WorkingColor)) {
+            // The linear working colour is keyed and sized by this target too,
+            // also when a resolved scene leaves the display no guide to read
+            // (reflections composed together with global illumination).
             const auto depthAssociation = mNativePicaDisplayDepthTargets.find(
                 std::make_pair(transfer.RenderTargetNamespace,
                                transfer.OutputPhysicalAddress));
