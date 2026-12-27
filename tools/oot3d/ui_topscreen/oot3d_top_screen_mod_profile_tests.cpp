@@ -3383,6 +3383,22 @@ int main() {
               projectionState.OffsetX == 224.0F &&
               projectionState.OffsetY == 0.0F,
           "pause projection accumulated its native right-edge transform");
+  // Back to the game's own places, once; what the game wrote since stays.
+  Require(RestoreTopScreenMinimapProjection(questStateMemory, projectionState) &&
+              questStateMemory.Read32(projectionOffset, &projectedXBits) &&
+              std::bit_cast<float>(projectedXBits) == 10.0F &&
+              questStateMemory.Read32(projectionOffset + 4U, &projectedYBits) &&
+              std::bit_cast<float>(projectedYBits) == 100.0F &&
+              questStateMemory.Read32(indicatorPositions + 8U, &projectedIndicatorBits) &&
+              std::bit_cast<float>(projectedIndicatorBits) == 30.0F &&
+              !projectionState.MapX.Valid && !projectionState.IconX[0].Valid,
+          "the minimap did not return to its native place");
+  Require(ApplyTopScreenMinimapProjection(questStateMemory, projectionState, &error) &&
+              questStateMemory.Read32(projectionOffset, &projectedXBits) &&
+              std::bit_cast<float>(projectedXBits) == 234.0F &&
+              questStateMemory.Read32(indicatorPositions, &projectedIndicatorBits) &&
+              std::bit_cast<float>(projectedIndicatorBits) == 234.0F,
+          "the minimap did not go back to the HUD's place");
   projectionState.AlternatePage = false;
   Require(!projectionState.AlternatePage,
           "external minimap configuration was not retained");

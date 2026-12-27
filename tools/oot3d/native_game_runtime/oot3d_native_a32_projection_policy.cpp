@@ -9,6 +9,40 @@
 
 namespace Oot3dA32Window {
 
+// The TopScreen HUD's work at the code of a title that keeps its own interface
+// otherwise. Only memory is changed, so the title's code runs on as compiled.
+static void ApplyTitleTopScreenHud(uint32_t pc, const oot3d::recomp::a32::GuestState &state,
+                                   NativeWidescreenProjectionState &runtime) {
+  const auto &hud = *runtime.TitleHud;
+  auto &memory = *runtime.TraceMemory;
+  auto &bridge = *runtime.UiLifecycleBridge;
+  if (pc == hud.MinimapPrepare) {
+    if (state.r[14] != hud.MinimapPrepareReturn) return;
+    ++runtime.TopScreenPauseProjectionCalls;
+    auto &projection = bridge.TopScreenPauseProjection();
+    if (!(runtime.TitleHudShown
+              ? Oot3dNativeGame::ApplyTopScreenMinimapProjection(memory, projection, nullptr, &runtime.TopScreenConfig)
+              : Oot3dNativeGame::RestoreTopScreenMinimapProjection(memory, projection)))
+      ++runtime.TopScreenPauseProjectionFailures;
+    return;
+  }
+  if (!runtime.TitleHudShown) return;
+  if (pc == hud.QuestSubmitModels) {
+    // Once per native UI update, as EUR's input boundary: the ZR and ZL
+    // highlights, the View icon and the copies of the B button's content.
+    *runtime.TopScreenInput = runtime.TopScreenInputClock->Advance();
+    bridge.SetTopScreenInputFrame(*runtime.TopScreenInput);
+    if (!bridge.BeginTopScreenTouchCopies() || !bridge.FinishTopScreenTouchCopies(false) ||
+        !bridge.AdvanceTopScreenViewIcon())
+      ++runtime.TopScreenPauseProjectionFailures;
+    bridge.ApplyTopScreenGuestHook(Oot3dNativeGame::kTopScreenQuestSubmitModelsHook, state.r[0]);
+  } else if (pc == hud.QuestMaterialized) {
+    bridge.ApplyTopScreenGuestHook(Oot3dNativeGame::kTopScreenQuestMaterializedHook, state.r[0]);
+  } else if (pc == hud.QuestDraw) {
+    bridge.ApplyTopScreenGuestHook(Oot3dNativeGame::kTopScreenQuestDrawHook, state.r[0]);
+  }
+}
+
 void ApplyNativeWidescreenProjectionPolicy(
     uint32_t pc, oot3d::recomp::a32::GuestState &state,
     oot3d::recomp::a32::MemoryBus &memory, void *user) {
@@ -341,6 +375,8 @@ void ApplyNativeWidescreenProjectionPolicy(
     }
     if (runtime.TopScreenUiProfile) {
       runtime.UiLifecycleBridge->ApplyTopScreenGuestHook(pc, state.r[0]);
+    } else if (runtime.TitleHud != nullptr && runtime.TraceMemory != nullptr) {
+      ApplyTitleTopScreenHud(pc, state, runtime);
     }
   }
   // The file select's update is the only sign that the title scene on the

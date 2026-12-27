@@ -114,6 +114,14 @@ public:
                        uint64_t renderTargetNamespace,
                        std::string *error = nullptr);
 
+  // Presents the snapshot over the frame, fitted into `inset` (left, top,
+  // width, height as fractions of the picture).
+  bool PresentExistingInset(Oot3d::Renderer::PicaRenderBackend &backend,
+                            const Oot3dPicaDisplayTransferSubmission &transfer,
+                            uint64_t renderTargetNamespace,
+                            const std::array<float, 4> &inset,
+                            std::string *error = nullptr);
+
   bool HasSnapshot(const Oot3dPicaDisplayTransferSubmission &transfer,
                    uint64_t renderTargetNamespace) const;
 

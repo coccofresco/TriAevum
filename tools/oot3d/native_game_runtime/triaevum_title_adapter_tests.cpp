@@ -39,6 +39,25 @@ int main() {
     Check(ResolveTitleAdapter(Upper(kMm3dCodeBinSha256)) == TitleAdapter::Mm3d, "upper-case MM3D hash not resolved");
     Check(!SameCodeBinSha256(kMm3dCodeBinSha256, kOot3dEurCodeBinSha256), "MM3D hash matches OoT3D's");
 #endif
+    // The Korean OoT3D is its own compilation: its own adapter, never EUR's.
+    Check(ResolveTitleAdapter(kOot3dKorCodeBinSha256) == TitleAdapter::Oot3dKor, "OoT3D KOR not resolved");
+    Check(ResolveTitleAdapter(Upper(kOot3dKorCodeBinSha256)) == TitleAdapter::Oot3dKor,
+          "upper-case OoT3D KOR hash not resolved");
+    Check(std::string(TitleAdapterName(TitleAdapter::Oot3dKor)) == "oot3d_kor", "OoT3D KOR adapter name");
+    Check(TitleAppliesSceneFov(TitleAdapter::Oot3dKor), "OoT3D KOR does not widen its scene projection");
+    Check(TitlePublishesSceneView(TitleAdapter::Oot3dKor), "OoT3D KOR does not publish its scene view");
+    // Its scenes are OoT3D's: the release's tuning is one, the user's its own.
+    Check(TitleHasOot3dScenes(TitleAdapter::Oot3dKor) && TitleHasOot3dScenes(TitleAdapter::Oot3dEur) &&
+              !TitleHasOot3dScenes(TitleAdapter::Mm3d) && !TitleHasOot3dScenes(TitleAdapter::Generic),
+          "whose scenes are OoT3D's");
+    Check(TitleReleaseSceneEnvironmentDirectory("res", TitleAdapter::Oot3dKor) ==
+                  TitleReleaseSceneEnvironmentDirectory("res", TitleAdapter::Oot3dEur) &&
+              TitleSceneEnvironmentDirectory("cfg/a.json", TitleAdapter::Oot3dKor) !=
+                  TitleSceneEnvironmentDirectory("cfg/a.json", TitleAdapter::Oot3dEur),
+          "OoT3D KOR's environment profiles");
+    Check(TitleSystemRegion(TitleAdapter::Oot3dKor) == 5, "OoT3D KOR does not run on a Korean console");
+    for (const auto other : {TitleAdapter::Oot3dEur, TitleAdapter::Mm3d, TitleAdapter::Generic})
+        Check(TitleSystemRegion(other) == 2, "another title's console region changed");
     // Negatives: an unknown hash, a truncated or extended one, an empty one.
     const std::string unknown(64, '0');
     Check(ResolveTitleAdapter(unknown) == TitleAdapter::Generic, "an unknown hash resolved to a title");
@@ -56,7 +75,7 @@ int main() {
     Check(TitleReadsOot3dSceneTime(TitleAdapter::Oot3dEur), "OoT3D night/scene time gate is off");
     Check(TitleReadsOot3dPlayerActor(TitleAdapter::Oot3dEur), "OoT3D player gate is off");
     Check(TitleHasOot3dDeveloperTools(TitleAdapter::Oot3dEur), "OoT3D developer-tools gate is off");
-    for (const auto other : {TitleAdapter::Mm3d, TitleAdapter::Generic}) {
+    for (const auto other : {TitleAdapter::Oot3dKor, TitleAdapter::Mm3d, TitleAdapter::Generic}) {
         Check(!TitleReadsOot3dSceneTime(other), "another title reads OoT3D's night/scene time");
         Check(!TitleReadsOot3dPlayerActor(other), "another title reads OoT3D's player actor");
         Check(!TitleHasOot3dDeveloperTools(other), "another title gets OoT3D's developer tools");

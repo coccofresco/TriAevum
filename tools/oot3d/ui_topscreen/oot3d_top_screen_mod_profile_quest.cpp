@@ -130,10 +130,11 @@ bool ReadTopScreenQuestGeometryContext(
       *error = "missing Quest geometry context output";
     return false;
   }
-  constexpr std::uint32_t kPauseState = 0x0050AF68U;
-  constexpr std::uint32_t kSceneOwner = 0x005043E0U;
-  constexpr std::array<std::uint32_t, 4> kNativePageGates{
-      0x00504484U, 0x0050672CU, 0x00506CE8U, 0x0050A530U};
+  const std::uint32_t kPauseState = TopScreenGuestAddress(0x0050AF68U);
+  const std::uint32_t kSceneOwner = TopScreenGuestAddress(0x005043E0U);
+  const std::array<std::uint32_t, 4> kNativePageGates{
+      TopScreenGuestAddress(0x00504484U), TopScreenGuestAddress(0x0050672CU),
+      TopScreenGuestAddress(0x00506CE8U), TopScreenGuestAddress(0x0050A530U)};
   std::uint32_t pauseState = 0U;
   std::uint32_t sceneOwner = 0U;
   if (!memory.Read32(kPauseState, &pauseState) ||
@@ -180,7 +181,7 @@ bool ReadTopScreenQuestGeometryContext(
     }
   }
   std::uint32_t alternateHudMode = 0U;
-  if (!memory.Read32(0x004FC648U + 0x48U, &alternateHudMode)) {
+  if (!memory.Read32(TopScreenGuestAddress(0x004FC648U) + 0x48U, &alternateHudMode)) {
     if (error != nullptr)
       *error = "cannot read Quest alternate HUD mode";
     return false;
@@ -202,8 +203,8 @@ bool ApplyTopScreenSystemMenuLayerSuppression(
     NativeA32Memory &memory, TopScreenSystemMenuLayerStats *stats,
     std::string *error) {
   TopScreenSystemMenuLayerStats result;
-  constexpr std::uint32_t kSystemMenuOwner = 0x0050A530U;
-  constexpr std::uint32_t kLayerRenderer = 0x0050A510U;
+  const std::uint32_t kSystemMenuOwner = TopScreenGuestAddress(0x0050A530U);
+  const std::uint32_t kLayerRenderer = TopScreenGuestAddress(0x0050A510U);
 
   std::uint32_t systemMenuOwner = 0U;
   if (!memory.Read32(kSystemMenuOwner, &systemMenuOwner)) {
@@ -304,7 +305,7 @@ bool ReadTopScreenOcarinaUiActive(NativeA32Memory &memory, bool *active,
       *error = "missing TopScreen Ocarina UI output";
     return false;
   }
-  constexpr std::uint32_t kSceneOwnerRoot = 0x005043E0U;
+  const std::uint32_t kSceneOwnerRoot = TopScreenGuestAddress(0x005043E0U);
   std::uint32_t scene = 0U;
   if (!memory.Read32(kSceneOwnerRoot, &scene)) {
     if (error != nullptr)
@@ -475,7 +476,7 @@ bool ApplyTopScreenQuestSubmitModelTransforms(
     NativeA32Memory &memory, const TopScreenUiConfig &config,
     TopScreenQuestModelTransformStats *stats, std::string *error) {
   TopScreenQuestModelTransformStats result;
-  constexpr std::uint32_t kQuestOwnerBinding = 0x004FC688U;
+  const std::uint32_t kQuestOwnerBinding = TopScreenGuestAddress(0x004FC688U);
   std::uint32_t owner = 0U;
   if (!memory.Read32(kQuestOwnerBinding, &owner)) {
     if (error != nullptr)
@@ -585,12 +586,12 @@ bool ApplyTopScreenQuestDrawModelTransform(
     return true;
   }
 
-  constexpr std::uint32_t kOptionalPanelState = 0x005043F0U;
-  constexpr std::uint32_t kSystemMenuOwner = 0x0050A530U;
-  constexpr std::uint32_t kGlobalActionState = 0x0050AF68U;
-  constexpr std::uint32_t kQuestOwnerBinding = 0x004FC688U;
-  constexpr std::uint32_t kQuestDrawBlockerA = 0x00588E3CU;
-  constexpr std::uint32_t kQuestDrawBlockerB = 0x004FC6A0U;
+  const std::uint32_t kOptionalPanelState = TopScreenGuestAddress(0x005043F0U);
+  const std::uint32_t kSystemMenuOwner = TopScreenGuestAddress(0x0050A530U);
+  const std::uint32_t kGlobalActionState = TopScreenGuestAddress(0x0050AF68U);
+  const std::uint32_t kQuestOwnerBinding = TopScreenGuestAddress(0x004FC688U);
+  const std::uint32_t kQuestDrawBlockerA = TopScreenGuestAddress(0x00588E3CU);
+  const std::uint32_t kQuestDrawBlockerB = TopScreenGuestAddress(0x004FC6A0U);
   std::uint32_t optionalPanelState = 0U;
   std::uint32_t systemMenuOwner = 0U;
   std::uint32_t globalActionState = 0U;
@@ -760,7 +761,7 @@ bool CaptureTopScreenQuestBButtonCopies(NativeA32Memory &memory,
     return false;
   }
   copies->clear();
-  constexpr std::uint32_t kQuestOwnerBinding = 0x004FC688U;
+  const std::uint32_t kQuestOwnerBinding = TopScreenGuestAddress(0x004FC688U);
   std::uint32_t owner = 0U, childCount = 0U;
   if (!memory.Read32(kQuestOwnerBinding, &owner)) {
     if (error != nullptr) *error = "cannot read TopScreen Quest model owner";
@@ -848,22 +849,48 @@ bool ApplyTopScreenPauseProjection(NativeA32Memory &memory,
                                    TopScreenPauseProjectionState &state,
                                    std::string *error,
                                    const TopScreenUiConfig *config) {
-  constexpr std::uint32_t kProjectionOwnerRoot = 0x004FDA84U;
-  constexpr std::array<std::uint32_t, 4> kIndicatorRendererRoots{
-      0x004FDA8CU, 0x004FDA90U, 0x004FDA94U, 0x004FDA98U};
-  constexpr std::uint32_t kSecondaryLayerState = 0x004FDABCU;
-  constexpr std::uint32_t kCompactLayoutFlag = 0x00587966U;
-  constexpr std::uint32_t kPauseState = 0x0050AF68U;
-  constexpr std::uint32_t kSceneOwner = 0x005043E0U;
-  constexpr std::uint32_t kQuestRenderer = 0x004FC688U;
+  return ApplyTopScreenSystemMenuLayerSuppression(memory, nullptr, error) &&
+         ApplyTopScreenMinimapProjection(memory, state, error, config);
+}
+
+bool RestoreTopScreenMinimapProjection(NativeA32Memory &memory,
+                                       TopScreenPauseProjectionState &state) {
+  bool restored = true;
+  const auto restore = [&](TopScreenPauseProjectionState::TrackedPosition &tracked) {
+    if (!tracked.Valid) return;
+    std::uint32_t currentBits = 0U;
+    // A value the game has written since is its own already.
+    if (memory.Read32(tracked.Address, &currentBits) && currentBits == tracked.LastWrittenBits &&
+        currentBits != tracked.OriginalBits)
+      restored = memory.Write32(tracked.Address, tracked.OriginalBits) && restored;
+    tracked = {};
+  };
+  restore(state.MapX);
+  restore(state.MapY);
+  for (auto &tracked : state.IconX) restore(tracked);
+  for (auto &tracked : state.IconY) restore(tracked);
+  state.OffsetX = 0.0F;
+  state.OffsetY = 0.0F;
+  return restored;
+}
+
+bool ApplyTopScreenMinimapProjection(NativeA32Memory &memory,
+                                     TopScreenPauseProjectionState &state,
+                                     std::string *error,
+                                     const TopScreenUiConfig *config) {
+  const std::uint32_t kProjectionOwnerRoot = TopScreenGuestAddress(0x004FDA84U);
+  const std::array<std::uint32_t, 4> kIndicatorRendererRoots{
+      TopScreenGuestAddress(0x004FDA8CU), TopScreenGuestAddress(0x004FDA90U),
+      TopScreenGuestAddress(0x004FDA94U), TopScreenGuestAddress(0x004FDA98U)};
+  const std::uint32_t kSecondaryLayerState = TopScreenGuestAddress(0x004FDABCU);
+  const std::uint32_t kCompactLayoutFlag = TopScreenGuestAddress(0x00587966U);
+  const std::uint32_t kPauseState = TopScreenGuestAddress(0x0050AF68U);
+  const std::uint32_t kSceneOwner = TopScreenGuestAddress(0x005043E0U);
+  const std::uint32_t kQuestRenderer = TopScreenGuestAddress(0x004FC688U);
 
   state.OffsetX = 0.0F;
   state.OffsetY = 0.0F;
   state.NativeQuestGate = false;
-
-  if (!ApplyTopScreenSystemMenuLayerSuppression(memory, nullptr, error)) {
-    return false;
-  }
 
   std::uint32_t owner = 0U;
   std::uint32_t pauseState = 0U;
@@ -915,8 +942,9 @@ bool ApplyTopScreenPauseProjection(NativeA32Memory &memory,
   // boss and chest markers (0x002F013C); moving them with the HUD minimap
   // took those markers off the page.
   std::array<std::uint32_t, 4> pageStates{};
-  constexpr std::array<std::uint32_t, 4> kPageStates{
-      0x00504484U, 0x0050672CU, 0x00506CE8U, 0x0050A530U};
+  const std::array<std::uint32_t, 4> kPageStates{
+      TopScreenGuestAddress(0x00504484U), TopScreenGuestAddress(0x0050672CU),
+      TopScreenGuestAddress(0x00506CE8U), TopScreenGuestAddress(0x0050A530U)};
   for (std::size_t page = 0; page < kPageStates.size(); ++page) {
     if (!memory.Read32(kPageStates[page], &pageStates[page])) {
       if (error != nullptr)

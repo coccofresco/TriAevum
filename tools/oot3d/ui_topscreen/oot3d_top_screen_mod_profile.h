@@ -825,6 +825,14 @@ bool ApplyTopScreenPauseProjection(NativeA32Memory &memory,
                                    TopScreenPauseProjectionState &state,
                                    std::string *error = nullptr,
                                    const TopScreenUiConfig *config = nullptr);
+// The minimap part of the above alone, for a title whose system menu keeps
+// its own screen; and the minimap back at the place the game gave it.
+bool ApplyTopScreenMinimapProjection(NativeA32Memory &memory,
+                                     TopScreenPauseProjectionState &state,
+                                     std::string *error = nullptr,
+                                     const TopScreenUiConfig *config = nullptr);
+bool RestoreTopScreenMinimapProjection(NativeA32Memory &memory,
+                                       TopScreenPauseProjectionState &state);
 
 struct TopScreenQuestGeometryStats {
   std::uint32_t QuadsVisited = 0;

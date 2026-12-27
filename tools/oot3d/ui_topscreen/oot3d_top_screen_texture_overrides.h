@@ -28,6 +28,10 @@ struct TopScreenProfileTextureAsset {
 class TopScreenTextureOverridePack {
  public:
   bool Load(const std::filesystem::path &path, std::string *error = nullptr);
+  // The profile texture alone, from SingleScreen's custom_ui01.ctxb as the
+  // package carries it: what Forge's pack holds, for a title Forge prepares
+  // none for.
+  bool LoadUiAtlas(const std::filesystem::path &ctxb, std::string *error = nullptr);
   bool LoadBytes(std::span<const std::uint8_t> bytes,
                  std::string *error = nullptr);
   TopScreenTextureOverrideResult Apply(

@@ -13,13 +13,18 @@ struct TitleGameplayOptions {
   bool LandingRoll = false;
   bool RollDash = false;
   bool AimingReticle = false;
+  bool Rain3d = false;
+  std::uint16_t Rain3dDensityPercent = 100U;
 };
 struct TitleGameplayOptionSet {
   bool QuickPutAway = false;
   bool LandingRoll = false;
   bool RollDash = false;
   bool AimingReticle = false;
-  [[nodiscard]] bool Any() const noexcept { return QuickPutAway || LandingRoll || RollDash || AimingReticle; }
+  bool Rain3d = false;
+  [[nodiscard]] bool Any() const noexcept {
+    return QuickPutAway || LandingRoll || RollDash || AimingReticle || Rain3d;
+  }
 };
 
 // Resolved renderer/window settings, never independent title preferences.

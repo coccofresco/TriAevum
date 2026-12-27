@@ -5,6 +5,7 @@
 #include "oot3d_native_a32_romfs_overlay.h"
 #include "oot3d_native_a32_romfs_layers.h"
 #include "oot3d_native_direct_aot.h"
+#include "oot3d_native_player_name.h"
 #include "oot3d_title_grass_rules.h"
 #include "triaevum_audio_settings_panel.h"
 #include "triaevum_host_audio.h"
@@ -160,6 +161,13 @@ void NativeA32WindowSession::Setup() {
     throw std::runtime_error(error);
   }
   titleAdapter = Oot3dNativeGame::ResolveTitleAdapter(manifest->CodeBinSha256);
+  // TopScreen replaces the interface through EUR code addresses. The OoT3D
+  // Forge writes one launch profile for every OoT3D revision, so the Korean
+  // game takes its own interface there instead of refusing to start, with
+  // TopScreen's HUD in play (titleTopScreenHud).
+  const bool titleHudRequested = titleAdapter == Oot3dNativeGame::TitleAdapter::Oot3dKor &&
+                                 launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen;
+  if (titleHudRequested) launch.UiProfile = Oot3dNativeGame::Oot3dUiProfile::Oot3d;
   if (titleAdapter != Oot3dNativeGame::TitleAdapter::Oot3dEur &&
       launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen) {
     throw std::runtime_error(
@@ -168,6 +176,8 @@ void NativeA32WindowSession::Setup() {
   std::cerr << "TRIAEVUM_TITLE_ADAPTER " << Oot3dNativeGame::TitleAdapterName(titleAdapter)
             << " code_sha256=" << manifest->CodeBinSha256 << '\n';
   titleSession = Oot3dNativeGame::CreateTitleSession(titleAdapter);
+  if (titleSession)
+    nativeGameModeAddress = titleSession->GameModeAddress().value_or(kNativeGameMode);
   if (titleSession) picaPresentationScheduler.SetGameplayHudClassifier(
       [title=titleSession.get()](uint32_t pc,uint32_t value) { return title->IsGameplayHud(pc,value); });
   // Before any settings load: configurations older than schema 15 take the
@@ -176,7 +186,7 @@ void NativeA32WindowSession::Setup() {
   // that builds installing them for every title wrote there. The removal is
   // recorded, and OoT3D restores its rules from it when it loads the same
   // file (a developer launch without --config shares one for every title).
-  if (titleAdapter == Oot3dNativeGame::TitleAdapter::Oot3dEur) {
+  if (Oot3dNativeGame::TitleHasOot3dScenes(titleAdapter)) {
     Fast::Extension::InstallTitleGrassRuleDefaults(Oot3dNativeGame::Oot3dTitleGrassRuleDefaults());
   } else {
     Fast::Extension::InstallTitleGrassRuleDefaults(Fast::Extension::TitleGrassRuleDefaults{
@@ -236,6 +246,34 @@ void NativeA32WindowSession::Setup() {
             "oot3d/topscreen/3.0/ui_atlas") != nullptr;
 #endif
   }
+  if (titleHudRequested) {
+    // The HUD draws with SingleScreen's atlas: a prepared pack's, or the one
+    // the package carries.
+    const auto *hud = titleSession ? titleSession->TopScreenHud() : nullptr;
+    std::string atlasError = "the title has no TopScreen HUD";
+    if (hud != nullptr && topScreenTextureOverridePackPointer == nullptr &&
+        topScreenTextureOverridePack.LoadUiAtlas(
+            launch.Host.ResourceRoot / "topscreen" / "singlescreen-3.0" / "custom_ui01.ctxb", &atlasError))
+      topScreenTextureOverridePackPointer = &topScreenTextureOverridePack;
+    if (hud != nullptr && topScreenTextureOverridePackPointer != nullptr &&
+        topScreenTextureOverridePack.FindProfileTexture(Oot3dNativeGame::kTopScreen30UiAtlasSemantic) != nullptr) {
+      titleTopScreenHud = hud;
+      Oot3dNativeGame::SelectTopScreenGuestAddresses(hud->Addresses);
+      // The roll dash's animations: those given, or the package's.
+      const auto packaged = launch.Host.ResourceRoot / "topscreen" / "singlescreen-3.0" / "zelda_link_ext.zar";
+      std::error_code missing;
+      titleSession->TopScreenProfileSelected(
+          !launch.TopScreenLinkAnimationsPath.empty()                ? launch.TopScreenLinkAnimationsPath
+          : std::filesystem::is_regular_file(packaged, missing) ? packaged
+                                                                 : std::filesystem::path{});
+      activeTopScreenConfig = Oot3dNativeGame::ResolveTitleTopScreenHudConfig(activeTopScreenConfig);
+      // F3 brings the lower screen back in play, in its three sizes.
+      lowerScreenSize = Oot3dNativeGame::LowerScreenSize::Hidden;
+      std::cerr << "TRIAEVUM_UI_PROFILE oot3d (the TopScreen HUD in play; F3 shows the lower screen)\n";
+    } else {
+      std::cerr << "TRIAEVUM_UI_PROFILE oot3d (no TopScreen HUD: " << atlasError << ")\n";
+    }
+  }
 
   picaFrontend.SetDiagnosticHistoryEnabled(false);
   picaCompositionDomain =
@@ -245,6 +283,7 @@ void NativeA32WindowSession::Setup() {
       Oot3dNativeGame::DetectGameLanguages(manifest->RomFsImagePath,
           manifest->RomFsImageOffset, manifest->RomFsImageSize, titleAdapter));
   hostConfig.SystemLanguage = languageSettings->SystemId();
+  hostConfig.SystemRegion = Oot3dNativeGame::TitleSystemRegion(titleAdapter);
   if (!launch.UiTexturePackDirectory.empty()) {
     // Forge's UI texture pack beneath the user's pack: the boot language's
     // folders, then the language-neutral textures.
@@ -437,14 +476,18 @@ void NativeA32WindowSession::Setup() {
       std::cerr << "TRIAEVUM_TOUCH_ANCHORS ignored: expected NAME=l,t,r,b;... (A B X Y ZL ZR DPAD)" << std::endl;
   }
   // Development: TRIAEVUM_SWKBD_TEXT sets the text the system software
-  // keyboard returns (ASCII; default "Link").
+  // keyboard returns (UTF-8; default "Link").
   if (const char *keyboardText = std::getenv("TRIAEVUM_SWKBD_TEXT");
       keyboardText != nullptr && *keyboardText != '\0') {
-    std::u16string text;
-    for (const char *character = keyboardText; *character != '\0'; ++character) {
-      text.push_back(static_cast<char16_t>(static_cast<unsigned char>(*character)));
-    }
-    hostServices.SetSoftwareKeyboardText(std::move(text));
+    hostServices.SetSoftwareKeyboardText(Oot3dNativeGame::DecodePlayerName(keyboardText));
+  } else if (titleSession && !titleSession->DefaultPlayerName().empty()) {
+    const auto path = std::filesystem::path(launch.Host.ConfigurationPath).parent_path() / "player_name.txt";
+    if (std::error_code error; !std::filesystem::exists(path, error))
+      std::ofstream(path, std::ios::binary) << titleSession->DefaultPlayerName();
+    hostServices.SetSoftwareKeyboardSource(
+        [path, fallback = Oot3dNativeGame::DecodePlayerName(titleSession->DefaultPlayerName())] {
+          return Oot3dNativeGame::ReadPlayerName(path, fallback);
+        });
   }
   frameRateContract =
       Oot3dNativeGame::ResolveNativeFrameRateContract(
@@ -670,8 +713,16 @@ void NativeA32WindowSession::Setup() {
         .DevToolsTitle = &devToolsTitle,
 #endif
         .FreeCamera = nativeCandidateDispatch.DevFreeCamera,
-        .MessageEditsPath = launch.TitleMessageEditsPath};
+        .MessageEditsPath = launch.TitleMessageEditsPath,
+        .Oot3dComposition = &picaCompositionTracker};
     titleSession->InstallHooks(titleHooks);
+    if (titleTopScreenHud != nullptr) {
+      blockEntryHooks.insert(blockEntryHooks.end(),
+                             {titleTopScreenHud->QuestSubmitModels, titleTopScreenHud->QuestMaterialized,
+                              titleTopScreenHud->QuestDraw, titleTopScreenHud->MinimapPrepare});
+      std::sort(blockEntryHooks.begin(), blockEntryHooks.end());
+      blockEntryHooks.erase(std::unique(blockEntryHooks.begin(), blockEntryHooks.end()), blockEntryHooks.end());
+    }
     widescreenProjection.Title = titleSession.get();
   }
 #if defined(TRIAEVUM_DEVELOPER_TOOLS)
@@ -1019,6 +1070,7 @@ void NativeA32WindowSession::Setup() {
   auto &uiLifecycleBridge = uiLifecycleBridgeStorage.emplace(
       process.Memory());
   uiLifecycleBridge.SetTopScreenConfig(activeTopScreenConfig);
+  uiLifecycleBridge.SetTopScreenHudOnly(titleTopScreenHud != nullptr);
   uiLifecycleBridge.SetVersionChoiceRevealRequired(
       launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen);
   widescreenProjection.UiLifecycleBridge = &uiLifecycleBridge;
@@ -1026,6 +1078,7 @@ void NativeA32WindowSession::Setup() {
   widescreenProjection.PicaCompositionTracker = &picaCompositionTracker;
   widescreenProjection.TopScreenUiProfile =
       launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen;
+  widescreenProjection.TitleHud = titleTopScreenHud;
   widescreenProjection.TopScreenConfig = activeTopScreenConfig;
   nativeBlockEntryPcs =
       launch.ProfileA32Blocks || widescreenProjection.TraceA32Blocks
@@ -1187,7 +1240,7 @@ void NativeA32WindowSession::Setup() {
   // alignment: OoT3D's base profile is OoT3D's), except in the groups whose
   // base its session supplies.
   Oot3dNativeGame::SceneEnvironmentFallback sceneEnvironmentBase(
-      titleAdapter == Oot3dNativeGame::TitleAdapter::Oot3dEur
+      Oot3dNativeGame::TitleHasOot3dScenes(titleAdapter)
           ? Oot3dNativeGame::BaseSceneEnvironmentProfile()
           : Oot3dNativeGame::NativePreservingSceneEnvironmentProfile());
   if (titleSession) {
@@ -1217,8 +1270,7 @@ void NativeA32WindowSession::Setup() {
   // F1 order: the scene lights join Lighting > Lights & Shadows; then
   // Controls, HUD and Game (Save states, Language) after the graphics tabs.
   // Only adapters with a typed scene provider expose scene profiles.
-  if (titleAdapter == Oot3dNativeGame::TitleAdapter::Oot3dEur ||
-      titleAdapter == Oot3dNativeGame::TitleAdapter::Mm3d) {
+  if (Oot3dNativeGame::TitlePublishesSceneView(titleAdapter)) {
     applicationSettingsTabs.push_back(Oot3dNativeGame::CreateSceneEnvironmentPanel(
         sceneEnvironment, {.NativeFragmentLighting = titleSession && titleSession->NativeFragmentLighting(),
                            .CompanionLightName = titleSession ? std::string(titleSession->CompanionLightName()) : "Navi"}));
@@ -1287,13 +1339,15 @@ void NativeA32WindowSession::Setup() {
       Oot3dNativeGame::CreateNativeControlsSettingsPanel(
           controlConfigRuntime,
           launch.UiProfile ==
-                  Oot3dNativeGame::Oot3dUiProfile::TopScreen
+                      Oot3dNativeGame::Oot3dUiProfile::TopScreen ||
+                  titleTopScreenHud != nullptr
               ? topScreenConfigRuntime
               : nullptr,
           titleSession ? titleSession->SupportedGameplayOptions() : Oot3dNativeGame::TitleGameplayOptionSet{},
-          titleSession && titleSession->HasButtonOverlay()));
+          titleSession && titleSession->HasButtonOverlay(), titleTopScreenHud != nullptr));
   if (launch.UiProfile ==
-      Oot3dNativeGame::Oot3dUiProfile::TopScreen) {
+          Oot3dNativeGame::Oot3dUiProfile::TopScreen ||
+      titleTopScreenHud != nullptr) {
     applicationSettingsTabs.push_back(
         Oot3dNativeGame::CreateTopScreenSettingsPanel(
             topScreenConfigRuntime));
@@ -1545,11 +1599,13 @@ void NativeA32WindowSession::Setup() {
   menuHost.QuitGame = [this] { menuQuitRequested = true; };
   inGameMenuStorage.emplace(Oot3dNativeGame::InGameMenuOwners{
       controlConfigRuntime,
-      launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen ? topScreenConfigRuntime : nullptr,
+      launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen || titleTopScreenHud != nullptr
+          ? topScreenConfigRuntime
+          : nullptr,
       languageSettings, savestateLibrary, nativeCandidateDispatch.DevFreeCamera, photoMode, std::move(menuHost),
       Oot3dNativeGame::HostAudioOutputPolicy(),
       titleSession ? titleSession->SupportedGameplayOptions() : Oot3dNativeGame::TitleGameplayOptionSet{},
-      titleSession && titleSession->HasButtonOverlay()});
+      titleSession && titleSession->HasButtonOverlay(), titleTopScreenHud != nullptr});
   // The first-play help card belongs to sessions a person plays: scripted
   // runs (captures, fixed steps, replays, the developer lab) never see it.
   // TRIAEVUM_HELP_CARD=1 or 0 overrides that, for qualification.
@@ -1633,6 +1689,13 @@ void NativeA32WindowSession::Setup() {
   auto &ocarinaText = ocarinaTextStorage.emplace(process.Memory(), nativeUiTextureProvider);
   nativeCandidateDispatch.OcarinaText = &ocarinaText;
   widescreenProjection.OcarinaText = &ocarinaText;
+  if (titleTopScreenHud != nullptr) {
+    ocarinaText.SetCode(titleTopScreenHud->SongText);
+    titleSession->SetTopScreenUpdate(
+        [this](uint32_t pc, oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::ExecutionResult *result) {
+          return UpdateTitleTopScreen(pc, state, result);
+        });
+  }
   auto &pauseTransaction = pauseTransactionStorage.emplace(process.Memory());
   nativeCandidateDispatch.PauseTransaction = &pauseTransaction;
   widescreenProjection.PauseTransaction = &pauseTransaction;
@@ -2009,7 +2072,9 @@ void NativeA32WindowSession::ApplyTopScreenConfigSnapshot() {
   if (snapshot.Revision == appliedTopScreenConfigRevision) {
     return;
   }
-  activeTopScreenConfig = snapshot.Config;
+  activeTopScreenConfig = titleTopScreenHud != nullptr
+                              ? Oot3dNativeGame::ResolveTitleTopScreenHudConfig(snapshot.Config)
+                              : snapshot.Config;
   appliedTopScreenConfigRevision = snapshot.Revision;
   PublishTopScreenUiConfig();
   widescreenProjection.TopScreenConfig = activeTopScreenConfig;

@@ -7,12 +7,6 @@
 
 namespace Oot3dNativeGame {
 namespace {
-// Mod 0x005D4A8C/0x005CAD58; these are native game services, not mod code.
-constexpr std::uint32_t kAllocate = 0x00313CE0U;
-constexpr std::uint32_t kCreateText = 0x002F57F0U;
-constexpr std::uint32_t kDestroyText = 0x002F6944U;
-constexpr std::uint32_t kFree = 0x003525D4U;
-
 std::string TextureKey(const oot3d::ui::UiTexturePixels &pixels) {
   std::uint64_t hash = 0xCBF29CE484222325ULL;
   for (auto byte : pixels.rgba8) { hash ^= byte; hash *= 0x100000001B3ULL; }
@@ -46,9 +40,10 @@ bool TopScreenOcarinaTextRuntime::Prepare(const TopScreenOcarinaGeometry &geomet
   if (!message) { Reset(); return true; }
   // Same language owner read by native message generator 0x003446E8.
   std::uint32_t languageOwner = 0, language = 0;
-  if (!mMemory.Read32(0x003448C8U, &languageOwner) || !languageOwner ||
-      languageOwner > UINT32_MAX - 0xF40U ||
-      !mMemory.Read32(languageOwner + 0xF3CU, &language)) {
+  if (mCode.LanguageOwner != 0U &&
+      (!mMemory.Read32(mCode.LanguageOwner, &languageOwner) || !languageOwner ||
+       languageOwner > UINT32_MAX - 0xF40U ||
+       !mMemory.Read32(languageOwner + 0xF3CU, &language))) {
     if (error) *error = "cannot read native message language";
     return false;
   }
@@ -72,10 +67,10 @@ bool TopScreenOcarinaTextRuntime::Execute(oot3d::recomp::a32::GuestState &state,
     state = mCallerState;
     state.r[0] = arg0;
     state.r[13] -= 0x20;
-    state.r[14] = kTopScreenInputUpdateBoundary;
+    state.r[14] = mCode.Update;
     state.r[15] = entry;
     *result = {oot3d::recomp::a32::ExitKind::Branch, entry,
-               oot3d::recomp::a32::FallbackReason::None, kTopScreenInputUpdateBoundary};
+               oot3d::recomp::a32::FallbackReason::None, mCode.Update};
     if (blocksConsumed) *blocksConsumed = 1;
     return true;
   };
@@ -87,11 +82,11 @@ bool TopScreenOcarinaTextRuntime::Execute(oot3d::recomp::a32::GuestState &state,
     mCaptureError.clear();
     mPrimitives.clear();
     mTextures.clear();
-    return call(Phase::Allocate, kAllocate, 0x4C);
+    return call(Phase::Allocate, mCode.Allocate, 0x4C);
   case Phase::Allocate:
     mAllocation = state.r[0];
     if (!mAllocation) throw std::runtime_error("native song text allocation failed");
-    call(Phase::Create, kCreateText, mAllocation);
+    call(Phase::Create, mCode.Create, mAllocation);
     state.r[1] = mRequestedMessage;
     state.r[2] = 0x20;
     state.r[3] = 0x1E;
@@ -102,9 +97,9 @@ bool TopScreenOcarinaTextRuntime::Execute(oot3d::recomp::a32::GuestState &state,
     if (state.r[0] != mAllocation) mCaptureError = "native text constructor returned a different owner";
     else if (!Capture(mAllocation, &mCaptureError) && mCaptureError.empty())
       mCaptureError = "native text capture failed";
-    return call(Phase::Destroy, kDestroyText, mAllocation);
+    return call(Phase::Destroy, mCode.Destroy, mAllocation);
   case Phase::Destroy:
-    return call(Phase::Free, kFree, mAllocation);
+    return call(Phase::Free, mCode.Free, mAllocation);
   case Phase::Free:
     state = mCallerState;
     mPhase = Phase::Idle;

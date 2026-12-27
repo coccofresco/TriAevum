@@ -5,6 +5,7 @@
 #include "oot3d_top_screen_mod_profile.h"
 
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_top_screen_guest_addresses.h"
 
 #include "oot3d_ui/ui_backend.h"
 #include "oot3d_ui/ui_value_domains.h"

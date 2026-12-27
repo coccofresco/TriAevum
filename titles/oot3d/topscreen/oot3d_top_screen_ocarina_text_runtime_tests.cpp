@@ -150,5 +150,23 @@ int main() {
   runtime.Reset();
   Require(memory.Write32(0x003448C8, 0xFFFFF100) && !runtime.Prepare(geometry, &error),
           "language owner pointer overflow was accepted");
+
+  // Another compilation of the game, in one language: its own functions, and no
+  // language to read (the owner above is still out of range).
+  TopScreenOcarinaTextRuntime translated(memory, textures);
+  const TopScreenSongTextCode code{0x00301000, 0x00302000, 0x00303000, 0x00304000, 0x00305000, 0};
+  translated.SetCode(code);
+  Require(translated.Prepare(geometry, &error) && translated.NeedsExecution(), "a game of one language has no song names");
+  state = original;
+  state.r[15] = code.Update;
+  Require(translated.Execute(state, &result, &blocks) && state.r[15] == code.Allocate && state.r[14] == code.Update,
+          "another game's allocation");
+  state.r[0] = 0x00550000;
+  Require(translated.Execute(state, &result, &blocks) && state.r[15] == code.Create && state.r[14] == code.Update,
+          "another game's constructor");
+  state.r[0] = 0x00550000;
+  Require(translated.Execute(state, &result, &blocks) && state.r[15] == code.Destroy, "another game's destructor");
+  Require(translated.Execute(state, &result, &blocks) && state.r[15] == code.Free && state.r[0] == 0x00550000,
+          "another game's deallocation");
   std::cout << "TopScreen native text lifecycle passed\n";
 }

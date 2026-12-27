@@ -1,0 +1,25 @@
+{
+  "id": "oot3d-kor-d3c92811",
+  "title": "The Legend of Zelda: Ocarina of Time 3D (Korean)",
+  "region": "KOR",
+  "dialogue_languages": ["Korean"],
+  "process": {"base": 1048576, "entrypoint": 1048576, "executable_size": 3997696},
+  "inputs": {
+    "code": {"bytes": 4624384, "sha256": "d3c92811d47bee5fc8f9676c465bf33c563de337f892260cb94d454b851b5b8e"},
+    "exheader": {"bytes": 2048, "sha256": "99cf1b9037029f64d692ac5172fdda13bd935b23576fac0c7d30d7672cf96ed8"},
+    "romfs": {"bytes": 445448192, "sha256": "5d4ad9220599c4124a0c8671bda48260167f0e43b545f4959ccba35a8a97b62f"}
+  },
+  "data_compatibility": {
+    "format": "triaevum_content_family_v1",
+    "source": {
+      "code": {"bytes": 4624384, "sha256": "d3c92811d47bee5fc8f9676c465bf33c563de337f892260cb94d454b851b5b8e"},
+      "exheader": "e6090e6eedad470ad53d77a0756c84e376ac2f4ca78638f2c299b8cad17c6f55",
+      "romfs": {"sha256": "1df871ad8b78b63dd8a54db6db1cf5cbd46f2239ca66ce9e0e711e5296cfa05c", "files": 1731, "directories": 40, "payload_bytes": 441823554}
+    },
+    "execution": {
+      "code": {"bytes": 4624384, "sha256": "d3c92811d47bee5fc8f9676c465bf33c563de337f892260cb94d454b851b5b8e"},
+      "exheader": "e6090e6eedad470ad53d77a0756c84e376ac2f4ca78638f2c299b8cad17c6f55",
+      "romfs": {"sha256": "1df871ad8b78b63dd8a54db6db1cf5cbd46f2239ca66ce9e0e711e5296cfa05c", "files": 1731, "directories": 40, "payload_bytes": 441823554}
+    }
+  }
+}

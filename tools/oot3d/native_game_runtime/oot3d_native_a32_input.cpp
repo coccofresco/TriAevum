@@ -666,6 +666,7 @@ uint32_t NativeA32HostKeyMask(const std::string& name) {
     if (name == "camera_down") return kNativeHostKeyCameraDown;
     if (name == "camera_up") return kNativeHostKeyCameraUp;
     if (name == "hide_hud") return kNativeHostKeyHideHud;
+    if (name == "lower_screen") return kNativeHostKeyLowerScreen;
     return 0U;
 }
 

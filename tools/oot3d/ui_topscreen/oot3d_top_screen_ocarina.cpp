@@ -1,5 +1,6 @@
 #include "oot3d_top_screen_ocarina.h"
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_top_screen_guest_addresses.h"
 #include "oot3d_ui/ui_contract_types.h"
 #include <algorithm>
 #include <bit>
@@ -32,11 +33,11 @@ bool ReadTopScreenOcarinaState(NativeA32Memory &memory,
   std::uint32_t scene = 0, transition = 0, column = 0, row = 0;
   std::uint8_t mode = 0;
   bool suppressed = true;
-  if (!memory.Read32(0x005043E0U, &scene) ||
-      !memory.Read32(0x005093F8U, &state->Page) ||
-      !memory.Read32(0x0050941CU, &transition) ||
-      !memory.Read32(0x005093FCU, &column) ||
-      !memory.Read32(0x00509400U, &row)) return false;
+  if (!memory.Read32(TopScreenGuestAddress(0x005043E0U), &scene) ||
+      !memory.Read32(TopScreenGuestAddress(0x005093F8U), &state->Page) ||
+      !memory.Read32(TopScreenGuestAddress(0x0050941CU), &transition) ||
+      !memory.Read32(TopScreenGuestAddress(0x005093FCU), &column) ||
+      !memory.Read32(TopScreenGuestAddress(0x00509400U), &row)) return false;
   if (!scene) return true;
   if (!memory.Read8(scene + 0x100U, &mode) ||
       !ReadTopScreenOcarinaUiActive(memory, &suppressed)) return false;
@@ -99,17 +100,17 @@ bool ReadTopScreenOcarinaGeometry(NativeA32Memory &memory,
   *geometry = {};
 
   constexpr std::uint32_t kOcarina = 0x005093E4U;
-  constexpr std::uint32_t kPositionArray = kOcarina + 0x68U;
-  constexpr std::uint32_t kSizeArray = kOcarina + 0x3C8U;
-  constexpr std::uint32_t kAtlasSizeArray = kOcarina + 0x728U;
-  constexpr std::uint32_t kAtlasOriginArray = kOcarina + 0xA88U;
-  constexpr std::uint32_t kSongCountTable = 0x004D53C8U;
-  constexpr std::uint32_t kSongTypeTable = 0x004D541CU;
-  constexpr std::uint32_t kSongFlagIndexTable = 0x0050A3B0U;
-  constexpr std::uint32_t kSongFlagMaskTable = 0x0053C9D4U;
-  constexpr std::uint32_t kSongFlagState = 0x00587A14U;
-  constexpr std::uint32_t kNoteAtlasX = 0x0050A1E0U;
-  constexpr std::uint32_t kNotePositionY = 0x0050A1CCU;
+  const std::uint32_t kPositionArray = TopScreenGuestAddress(kOcarina + 0x68U);
+  const std::uint32_t kSizeArray = TopScreenGuestAddress(kOcarina + 0x3C8U);
+  const std::uint32_t kAtlasSizeArray = TopScreenGuestAddress(kOcarina + 0x728U);
+  const std::uint32_t kAtlasOriginArray = TopScreenGuestAddress(kOcarina + 0xA88U);
+  const std::uint32_t kSongCountTable = TopScreenGuestAddress(0x004D53C8U);
+  const std::uint32_t kSongTypeTable = TopScreenGuestAddress(0x004D541CU);
+  const std::uint32_t kSongFlagIndexTable = TopScreenGuestAddress(0x0050A3B0U);
+  const std::uint32_t kSongFlagMaskTable = TopScreenGuestAddress(0x0053C9D4U);
+  const std::uint32_t kSongFlagState = TopScreenGuestAddress(0x00587A14U);
+  const std::uint32_t kNoteAtlasX = TopScreenGuestAddress(0x0050A1E0U);
+  const std::uint32_t kNotePositionY = TopScreenGuestAddress(0x0050A1CCU);
 
   TopScreenOcarinaState state;
   if (!ReadTopScreenOcarinaState(memory, &state)) {
@@ -292,7 +293,7 @@ bool ReadTopScreenOcarinaSongMessage(NativeA32Memory &memory,
   if (!geometry.Active || !geometry.SongSelected || !geometry.SongLearned) return true;
   std::uint32_t index = 0;
   if (geometry.Song >= 12 ||
-      !memory.Read32(0x004D5480U + geometry.Song * 4U, &index) ||
+      !memory.Read32(TopScreenGuestAddress(0x004D5480U) + geometry.Song * 4U, &index) ||
       index > UINT32_MAX - 0x9ADU) {
     SetError(error, "cannot read native ocarina message table");
     return false;

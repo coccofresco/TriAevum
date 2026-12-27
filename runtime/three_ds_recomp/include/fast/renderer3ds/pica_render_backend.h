@@ -134,6 +134,9 @@ BuildPicaCompositionDrawReference(const PicaDrawView& draw) noexcept {
 enum class PicaPresentationMode : uint8_t {
     Replace,
     AlphaOverlay,
+    // Opaque over what the frame already presents, fitted into
+    // PicaDisplayTransferView::PresentationInset instead of the whole picture.
+    Inset,
 };
 
 struct PicaDisplayTransferView {
@@ -148,6 +151,8 @@ struct PicaDisplayTransferView {
     uint32_t Flags = 0;
     bool Present = false;
     PicaPresentationMode PresentationMode = PicaPresentationMode::Replace;
+    // Inset only: left, top, width and height as fractions of the picture.
+    std::array<float, 4> PresentationInset{0.0F, 0.0F, 1.0F, 1.0F};
     uint32_t TextureCopyBytes = 0;
     uint64_t AfterDrawSubmissionId = 0;
     // Real ordered execution still owing the guest a visible device write and

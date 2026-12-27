@@ -45,7 +45,9 @@ struct NativeLanguage {
   uint8_t SystemId;
 };
 // Native resource/QM slot order; CFG language IDs are a different enumeration.
-constexpr std::array<NativeLanguage, 9> kLanguages{{
+// The EUR and USA cards carry the first nine; the Asian revision's QM adds
+// four more (Dutch, Chinese, Taiwanese, Korean) and ships Korean alone.
+constexpr std::array<NativeLanguage, 13> kLanguages{{
     {"00_JP_JAPANESE", "ja", "Japanese", 0},
     {"01_US_ENGLISH", "en", "English", 1},
     {"02_EU_ENGLISH", "en", "English", 1},
@@ -55,7 +57,19 @@ constexpr std::array<NativeLanguage, 9> kLanguages{{
     {"06_EU_SPANISH", "es", "Espanol", 5},
     {"07_US_SPANISH", "es", "Espanol", 5},
     {"08_EU_ITALIAN", "it", "Italiano", 4},
+    {"09_EU_DUTCH", "nl", "Nederlands", 8},
+    {"10_CN_CHINESE", "zh-Hans", "Chinese (Simplified)", 6},
+    {"11_TW_CHINESE", "zh-Hant", "Chinese (Traditional)", 11},
+    {"12_KR_KOREAN", "ko", "Korean", 7},
 }};
+// The message records of a QM version: 16 bytes of message data, then an offset
+// and a length for each language slot. Version 4 has eight more bytes at the end.
+struct QmLayout {
+  size_t Slots, Record;
+};
+constexpr QmLayout QmRecordLayout(uint32_t version) {
+  return version == 4 ? QmLayout{9, 96} : version == 5 ? QmLayout{13, 120} : QmLayout{0, 0};
+}
 
 #if !defined(__APPLE__) || defined(TRIAEVUM_TITLE_MM3D)
 // MM3D: layouts in layout/<REGION>_<Language>/, messages in
@@ -204,7 +218,7 @@ private:
 };
 
 std::vector<GameLanguage> DetectOot3dLanguages(RomFsImage &image) {
-  std::array<bool, 9> hud{}, menu{}, messages{};
+  std::array<bool, kLanguages.size()> hud{}, menu{}, messages{};
   for (const auto &file : image.Files()) {
     const auto &name = file.Name;
     const auto length = file.Length;
@@ -221,14 +235,15 @@ std::vector<GameLanguage> DetectOot3dLanguages(RomFsImage &image) {
         throw std::runtime_error("Truncated QM language table");
       const auto qm = image.Read(file.Payload, 16);
       const uint32_t count = U32(qm, 8);
-      const uint64_t tableEnd = 16ULL + uint64_t(count) * 96;
-      if (U32(qm, 0) != 0x4d51 || U32(qm, 4) != 4 || U32(qm, 12) || !count ||
+      const auto [slots, record] = QmRecordLayout(U32(qm, 4));
+      const uint64_t tableEnd = 16ULL + uint64_t(count) * record;
+      if (U32(qm, 0) != 0x4d51 || !slots || U32(qm, 12) || !count ||
           count > 100000 || tableEnd > length)
         throw std::runtime_error("Invalid QM language table");
       const auto table = image.Read(file.Payload, tableEnd);
       for (uint32_t i = 0; i < count; ++i)
-        for (size_t slot = 0; slot < 9; ++slot) {
-          const size_t field = 16 + size_t(i) * 96 + 16 + slot * 8;
+        for (size_t slot = 0; slot < slots; ++slot) {
+          const size_t field = 16 + size_t(i) * record + 16 + slot * 8;
           const auto start = U32(table, field), bytes = U32(table, field + 4);
           if (bool(start) != bool(bytes) ||
               (start && (start < tableEnd || uint64_t(start) + bytes > length)))
@@ -239,7 +254,7 @@ std::vector<GameLanguage> DetectOot3dLanguages(RomFsImage &image) {
   }
   std::vector<GameLanguage> result;
   std::set<std::string> seen;
-  for (size_t slot = 0; slot < 9; ++slot)
+  for (size_t slot = 0; slot < kLanguages.size(); ++slot)
     if (hud[slot] && menu[slot] && messages[slot]) {
       const auto &lang = kLanguages[slot];
       if (seen.insert(lang.Code).second)
@@ -310,6 +325,7 @@ std::vector<GameLanguage> DetectGameLanguages(const std::filesystem::path &path,
   RomFsImage image(path, offset, size);
   switch (title) {
   case TitleAdapter::Oot3dEur:
+  case TitleAdapter::Oot3dKor:
     return DetectOot3dLanguages(image);
   case TitleAdapter::Mm3d:
 #if !defined(__APPLE__) || defined(TRIAEVUM_TITLE_MM3D)
@@ -348,6 +364,7 @@ std::vector<std::string> UiTexturePackLanguageFolders(uint8_t systemLanguage) {
   case 3: return {"03_EU_GERMAN", "GERMAN"};
   case 4: return {"08_EU_ITALIAN", "ITALIAN"};
   case 5: return {"06_EU_SPANISH", "07_US_SPANISH", "SPANISH"};
+  case 7: return {"12_KR_KOREAN"};
   case 8: return {"09_EU_DUTCH"};
   default: return {};
   }

@@ -1,0 +1,11 @@
+entry,size,name,evidence,confidence,notes
+0x002C4484,4,oot3dk_dispatch_entry_002C4484,switch_owned_case,certain,"RVCT float compare helper 0x2C4410: case 0 of add pc, pc, ip, lsl #2 at 0x2C447C (flag field 4)"
+0x002C4488,4,oot3dk_dispatch_entry_002C4488,switch_owned_case,certain,"RVCT float compare helper 0x2C4410: case 1 of add pc, pc, ip, lsl #2 at 0x2C447C (flag field 5)"
+0x002C448C,4,oot3dk_dispatch_entry_002C448C,switch_owned_case,certain,"RVCT float compare helper 0x2C4410: case 2 of add pc, pc, ip, lsl #2 at 0x2C447C (flag field 6)"
+0x002C4490,4,oot3dk_dispatch_entry_002C4490,switch_owned_case,certain,"RVCT float compare helper 0x2C4410: case 3 of add pc, pc, ip, lsl #2 at 0x2C447C (flag field 7)"
+0x00262888,4,oot3dk_dispatch_entry_00262888,multi_return_slot,certain,"return slot BL+20 of the call at 0x262874 to 0x2C4410 (flags word 0x806DB6DB has field value 3: add ip, lr, r4, lsl #2; bx ip)"
+0x002C9820,4,oot3dk_dispatch_entry_002C9820,multi_return_slot,certain,return slot BL+20 of the call at 0x2C980C to 0x2C4410 (flags word 0x806DB6DB has field value 3)
+0x0012F294,4,oot3dk_dispatch_entry_0012F294,alternate_entry,certain,"thread exit (svc 9), one instruction into 0x12F290: the literal at 0x11ECFC is loaded into lr at 0x11ECF0 before bx r3"
+0x00136048,4,oot3dk_dispatch_entry_00136048,alternate_entry,certain,"function body one instruction into 0x136044 (mov r0, r0): named by the data word at 0x53F3C4"
+0x0016B1A0,4,oot3dk_dispatch_entry_0016B1A0,alternate_entry,certain,this-adjusting thunk one instruction before its branch to 0x170CD8: named by the virtual table word at 0x4F4AB8
+0x004ACC54,4,oot3dk_dispatch_entry_004ACC54,alternate_entry,certain,"function body one instruction into 0x4ACC50 (mov r0, r0): named by the virtual table word at 0x4F44DC"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_native_trigonometry.h"
 #include "oot3d_top_screen_config.h"
 #include "oot3d_top_screen_link_ext.h"
 
@@ -10,6 +11,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace Oot3dNativeGame {
 
@@ -71,16 +73,90 @@ inline constexpr std::uint32_t kTopScreenLinkCsabQuery = 0x0034807CU;
 inline constexpr std::uint32_t kTopScreenReticleEntry = 0x0047B144U;
 inline constexpr std::uint32_t kTopScreenReticleScaleBlock = 0x0047B814U;
 
+// Where a compilation of the game has what the options hook, call and read;
+// EUR's by default. The structures are the same in every one, the registers a
+// block keeps its values in are not. An option whose hooks are zero is not
+// there.
+struct TopScreenGameplayCode {
+  // The blocks the options run at.
+  std::uint32_t QuickPutAwayDelay = kTopScreenQuickPutAwayDelay;
+  std::uint32_t LandingRollSite = kTopScreenLandingRollSite;
+  std::uint32_t LandingRollWebSite = kTopScreenLandingRollWebSite;
+  std::uint32_t DashStateEntry = kTopScreenDashStateEntry;
+  std::uint32_t DashNaviSite = kTopScreenDashRunSite;
+  std::uint32_t DashTurnSpeedSite = kTopScreenDashTurnSpeedSite;
+  std::uint32_t DashMoveSpeedSite = kTopScreenDashMoveSpeedSite;
+  std::uint32_t DashRollSpeedSite = kTopScreenDashRollSpeedSite;
+  std::uint32_t LinkCsabQuery = kTopScreenLinkCsabQuery;
+  std::uint32_t ReticleEntry = kTopScreenReticleEntry;
+  std::uint32_t ReticleScaleBlock = kTopScreenReticleScaleBlock;
+  // Where the game goes on after them.
+  std::uint32_t QuickPutAwayContinue = kTopScreenQuickPutAwayContinue;
+  std::uint32_t LandingRollContinue = kTopScreenLandingRollContinue;
+  std::uint32_t LandingRollWebBreak = kTopScreenLandingRollWebBreak;
+  std::uint32_t TurnSpeedNear = 0x00251B80U;
+  std::uint32_t TurnSpeedFar = 0x00251B64U;
+  std::uint32_t MoveSpeedReturn = 0x00251D4CU;
+  std::uint32_t RollSpeedReturn = 0x002BE8BCU;
+  std::uint32_t NaviInHat = 0x00129680U;  // state 8, then the native hide call
+  std::uint32_t ReticleScaleReturn = 0x0047B8BCU;
+  // The game's functions.
+  std::uint32_t AnimationChange = 0x00360190U;  // Animation_Change
+  std::uint32_t MoveSpeedCall = 0x0035FB14U;  // Actor_UpdateVelocityXZGravity
+  std::uint32_t RollSpeedCall = 0x002DD8B0U;
+  std::uint32_t DashBlockedQuery = 0x0037577CU;       // FUN_0037577c(play)
+  std::uint32_t AnimationContextAdd = 0x00324154U;    // AnimationContext_AddEntry
+  std::uint32_t AnimationDecodeFrame = 0x002BD9ECU;   // AnimationEntry_DecodeFrame
+  std::uint32_t AnimationInterpolate = 0x002C3814U;   // AnimationEntry_InitInterpAll
+  std::uint32_t LineTest = 0x00369F9CU;               // BgCheck_EntityLineTest1
+  std::uint32_t ZarGetCmab = 0x00372F0CU;
+  std::uint32_t MaterialAnimationInit = 0x00372D94U;
+  std::uint32_t ReticleScaleCall = 0x003721E0U;
+  // Its data.
+  std::uint32_t PlayStatePointer = 0x005043D4U + 0x0CU;
+  std::uint32_t SaveContext = 0x00587958U;
+  std::uint32_t LandingRollTable = 0x0053A790U;       // indexed by +0x1B3
+  std::uint32_t RollActionTable = 0x0014E9F0U * 4U;   // indexed by +0x1B3
+  std::uint32_t DashIdleObject = 0x0051B2F4U;         // its update rate too
+  std::uint32_t SineTable = kNativeTrigonometryTable;
+  // The landing's end: the landing timer (+0x38) and the PlayState, which
+  // EUR's frame holds at sp + 0x30 (0). The web's block: the register it
+  // copies the web to, if it does (0).
+  std::uint8_t LandingTimerRegister = 6U;
+  std::uint8_t LandingPlayRegister = 0U;
+  std::uint8_t LandingWebCopyRegister = 0U;
+  // The movement's blocks: the input's movement (+0x21C), the target yaw
+  // (+0x20) and where they keep that yaw and the speed.
+  std::uint8_t MoveInputRegister = 6U;
+  std::uint8_t MoveTargetRegister = 7U;
+  std::uint8_t MoveYawRegister = 9U;
+  std::uint8_t MoveSpeedVfp = 23U;
+  // The register ZAR_GetCSABByIndex leaves its answer in beside r0.
+  std::uint8_t CsabAnswerRegister = 3U;
+  // The reticle's scale block: the reticle, the hookshot's scale (+0x50), the
+  // dot's index, the least scale and the dot's matrix on the stack. The
+  // general scale is at +0x38 of the global, or of the hookshot's scale.
+  std::uint8_t ReticleRegister = 6U;
+  std::uint8_t ReticleScaleRegister = 4U;
+  std::uint8_t ReticleIndexRegister = 5U;
+  std::uint8_t ReticleMinimumVfp = 20U;
+  std::uint32_t ReticleMatrixStack = 0x90U;
+  std::uint32_t ReticleScaleGlobal = 0x0050C8E8U;
+};
+
 class TopScreenGameplayRuntime final {
 public:
   // `linkAnimations`: the zelda_link_ext.zar Forge imported from the user's
   // SingleScreen 3.0 archive; empty when it is not installed.
-  TopScreenGameplayRuntime(NativeA32Memory &memory, std::filesystem::path linkAnimations = {})
-      : mMemory(memory), mLinkExtPath(std::move(linkAnimations)) {}
+  TopScreenGameplayRuntime(NativeA32Memory &memory, std::filesystem::path linkAnimations = {},
+                           const TopScreenGameplayCode &code = {})
+      : mMemory(memory), mCode(code), mLinkExtPath(std::move(linkAnimations)) {}
 
   void SetConfig(const TopScreenUiConfig &config) noexcept { mConfig = config; }
   // Block entries owned by this runtime (developer and product hook lists).
   static std::span<const std::uint32_t> HookPcs() noexcept;
+  // Those of another compilation, sorted; its zero ones left out.
+  static std::vector<std::uint32_t> HookPcs(const TopScreenGameplayCode &code);
   // Whether compiled execution must leave at `pc` for an enabled option or a
   // native call in flight.
   [[nodiscard]] bool ShouldObserve(std::uint32_t pc) const noexcept;
@@ -88,6 +164,12 @@ public:
                oot3d::recomp::a32::ExecutionResult *result,
                std::uint32_t *blocksConsumed);
   void Reset() noexcept;
+  // A native call of the options is in flight: the caller's registers live
+  // only here.
+  [[nodiscard]] bool Pending() const noexcept {
+    return mLandingPending || mDashQueryPending || mRollStep != RollStep::None ||
+           mReticleStep != ReticleStep::None;
+  }
 
   std::uint64_t QuickPutAways() const noexcept { return mQuickPutAways; }
   std::uint64_t LandingRolls() const noexcept { return mLandingRolls; }
@@ -153,6 +235,7 @@ private:
   std::uint32_t Read32(std::uint32_t address) const;
 
   NativeA32Memory &mMemory;
+  TopScreenGameplayCode mCode;
   TopScreenUiConfig mConfig{};
   // The landing roll's native call returns to its site with this state.
   bool mLandingPending = false;

@@ -277,6 +277,7 @@ add_executable(oot3d_top_screen_reframed_file_select_tests EXCLUDE_FROM_ALL
     titles/oot3d/topscreen/oot3d_top_screen_reframed_file_select_tests.cpp)
 target_link_libraries(oot3d_top_screen_reframed_file_select_tests PRIVATE
     oot3d_native_a32_process)
+target_include_directories(oot3d_top_screen_reframed_file_select_tests PRIVATE tools/oot3d/ui_topscreen)
 target_compile_options(oot3d_top_screen_reframed_file_select_tests PRIVATE "${WARNING_OVERRIDE}")
 if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
     target_compile_definitions(oot3d_top_screen_reframed_file_select_tests PRIVATE NOMINMAX)

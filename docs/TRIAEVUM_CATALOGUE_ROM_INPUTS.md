@@ -105,6 +105,10 @@ replaced by this development change.
 
 ## Japanese, Korean and Taiwanese releases (not supported)
 
+The Korean card has since taken the last route below, a title module of its
+own: see [`titles/oot3d_kor`](../titles/oot3d_kor/README.md). The published
+packages do not carry it.
+
 Four further user-provided images were inspected on 2026-10-13 and extracted
 only into private work storage. v0.8.0-beta.1 deliberately supports EUR and
 USA only; Forge declines these inputs at the `verify` stage ("does not match

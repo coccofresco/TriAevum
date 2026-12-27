@@ -2,6 +2,7 @@
 
 #include "oot3d_top_screen_controls.h"
 #include "oot3d_top_screen_gameplay_actions.h"
+#include "oot3d_top_screen_guest_addresses.h"
 
 #include <cstdint>
 #include <string>
@@ -41,6 +42,7 @@ bool ConsumeTopScreenGameplayActions(
     bool ordinaryItemActivated, std::uint32_t directCallReturnAddress,
     TopScreenGameplayActionConsumerRuntime *runtime,
     TopScreenGameplayActionConsumerStats *stats = nullptr,
-    std::string *error = nullptr);
+    std::string *error = nullptr,
+    const TopScreenGameplayActionCode &code = {});
 
 } // namespace Oot3dNativeGame

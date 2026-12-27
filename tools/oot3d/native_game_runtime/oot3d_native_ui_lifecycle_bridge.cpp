@@ -1,6 +1,7 @@
 #include "oot3d_native_ui_lifecycle_bridge.h"
 #include "oot3d_top_screen_wide_items_runtime.h"
 #include "oot3d_top_screen_dpad_presentation.h"
+#include "oot3d_top_screen_guest_addresses.h"
 
 #include "oot3d_native_a32_input.h"
 #include "oot3d_top_screen_items_hint_consumer.h"
@@ -68,6 +69,18 @@ bool RouteGuestForPhase(oot3d::ui::UiSeamPhase phase,
   return true;
 }
 
+// The roots of the running title: the contract's own are EUR's.
+oot3d::ui::Oot3dUiGuestRoots TitleUiGuestRoots() noexcept {
+  auto roots = oot3d::ui::BuildVerifiedOot3dUiGuestRoots(oot3d::ui::kOot3dSaveContextAddress);
+  for (auto *root : {&roots.save_context, &roots.pause_root, &roots.pause_items, &roots.pause_equipment,
+                     &roots.pause_quest, &roots.pause_world_map, &roots.pause_dungeon_map, &roots.pause_system_menu,
+                     &roots.pause_repeat_input, &roots.pause_touch_buttons, &roots.pause_touch_input,
+                     &roots.file_select, &roots.file_select_slot_valid, &roots.file_select_slot_buffers,
+                     &roots.name_entry, &roots.name_entry_buffer})
+    *root = TopScreenGuestAddress(*root);
+  return roots;
+}
+
 } // namespace
 
 bool BeginsNativeGameplayUiPresentation(
@@ -89,9 +102,7 @@ bool BeginsNativeGameplayUiPresentation(
 
 Oot3dNativeUiLifecycleBridge::Oot3dNativeUiLifecycleBridge(
     NativeA32Memory &memory)
-    : mMemory(memory), mRoots(oot3d::ui::BuildVerifiedOot3dUiGuestRoots(
-                           oot3d::ui::kOot3dSaveContextAddress)),
-      mRouter(mRuntime) {}
+    : mMemory(memory), mRoots(TitleUiGuestRoots()), mRouter(mRuntime) {}
 
 void Oot3dNativeUiLifecycleBridge::BeginHostFrame(uint32_t hostFrame) noexcept {
   ++mHostFrameGeneration;
@@ -243,7 +254,7 @@ bool Oot3dNativeUiLifecycleBridge::ApplyTopScreenGuestHook(uint32_t guestPc,
   ++mTopScreenActionLetterReads;
   mTopScreenQuestActionCopies.clear();
   mTopScreenActionLetter.reset();
-  constexpr uint32_t kQuestRenderBufferBinding = 0x004FC660U;
+  const uint32_t kQuestRenderBufferBinding = TopScreenGuestAddress(0x004FC660U);
   uint32_t renderBuffer = 0U;
   TopScreenQuestGeometryContext context;
   std::string error;
@@ -387,7 +398,7 @@ Oot3dNativeUiLifecycleBridge::BuildTopScreenPresentation(
       mTopScreenConfig.RenderHud) {
     mTopScreenComposedActionLetter = mTopScreenActionLetter;
     std::uint32_t pulsePhase = 0U;
-    (void)mMemory.Read32(0x0050AF8CU, &pulsePhase);
+    (void)mMemory.Read32(TopScreenGuestAddress(0x0050AF8CU), &pulsePhase);
     // TopScreen's compositor reads current native state, not the set of UI
     // callbacks reached in this host refresh. Read after guest work, alongside
     // the live quad streams below; do not advance lifecycle/input state here.
@@ -518,6 +529,13 @@ Oot3dNativeUiLifecycleBridge::BuildTopScreenPresentation(
       ++mStats.topscreen_horse_stamina_visible_frames;
       mStats.topscreen_horse_stamina_visible_primitives += visibleHorseStamina;
     }
+  }
+  if (mTopScreenHudOnly) {
+    // The title draws its pages itself; only what is beside them is ours.
+    if (const auto itemPage = NativePauseSharedTextureIdentity(oot3d::ui::UiPauseSharedTextureSlot::ItemPage);
+        mTopScreenPausePageRedrawEdgeGeometry.has_value() && itemPage.has_value())
+      (void)AppendTopScreenPauseEdgePresentation(*mTopScreenPausePageRedrawEdgeGeometry, *itemPage, output);
+    return output;
   }
   std::uint32_t systemPage = 0U;
   const bool systemActive = mTopScreenSystemPagePresentation ||
@@ -778,7 +796,7 @@ Oot3dNativeUiLifecycleBridge::NativePauseSharedTextureIdentity(
   // objects. The native descriptor binding copies their payload pointer,
   // dimensions, and PICA format/type from +0x4c/+0x2c..+0x32.
   uint32_t source = 0;
-  if (!mMemory.Read32(kRendererBuiltinCtxbSources +
+  if (!mMemory.Read32(TopScreenGuestAddress(kRendererBuiltinCtxbSources) +
                           static_cast<uint32_t>(slotIndex * sizeof(uint32_t)),
                       &source) ||
       source == 0U) {
@@ -810,7 +828,7 @@ Oot3dNativeUiLifecycleBridge::NativeActiveFileSelectTextureIdentity() const {
   // Payload 0x005CD64C expresses this as FileSelect globals 0x00504000 plus
   // 0xFA0. The original loader at 0x00481390 and disposer at 0x002EE468 both
   // own the resulting CTXB pointer at this exact absolute address.
-  constexpr std::uint32_t kFileSelectTextureOwner = 0x00504FA0U;
+  const std::uint32_t kFileSelectTextureOwner = TopScreenGuestAddress(0x00504FA0U);
   std::uint32_t source = 0U;
   std::uint32_t guestTextureAddress = 0U;
   if (!mMemory.Read32(kFileSelectTextureOwner, &source) || source == 0U ||

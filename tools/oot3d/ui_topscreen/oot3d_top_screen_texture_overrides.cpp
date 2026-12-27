@@ -1,6 +1,7 @@
 #include "oot3d_top_screen_texture_overrides.h"
 
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_top_screen_items_shortcuts.h"
 
 #include <algorithm>
 #include <fstream>
@@ -56,6 +57,39 @@ bool TopScreenTextureOverridePack::Load(const std::filesystem::path &path,
   const std::vector<std::uint8_t> bytes{
       std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
   return LoadBytes(bytes, error);
+}
+
+bool TopScreenTextureOverridePack::LoadUiAtlas(const std::filesystem::path &path,
+                                               std::string *error) {
+  // One uncompressed level: the header names its size and the payload's place.
+  constexpr std::size_t kHeaderSize = 0x48U;
+  constexpr std::uint32_t kDmpEtc1A4 = 0x675BU;
+  constexpr std::uint8_t kPicaEtc1A4 = 0x0DU;
+  std::ifstream stream(path, std::ios::binary);
+  const std::vector<std::uint8_t> bytes{
+      std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+  if (bytes.size() < kHeaderSize || !std::equal(bytes.begin(), bytes.begin() + 4U, "ctxb") ||
+      !std::equal(bytes.begin() + 0x18U, bytes.begin() + 0x1CU, "tex ")) {
+    SetError(error, "cannot read the TopScreen UI atlas");
+    return false;
+  }
+  TopScreenProfileTextureAsset texture;
+  texture.SemanticName = kTopScreen30UiAtlasSemantic;
+  texture.NativePicaFormat = kPicaEtc1A4;
+  const auto payloadSize = ReadU32(bytes, 0x24U);
+  const auto payloadOffset = ReadU32(bytes, 0x14U);
+  texture.Width = static_cast<std::uint16_t>(bytes[0x2CU] | (bytes[0x2DU] << 8U));
+  texture.Height = static_cast<std::uint16_t>(bytes[0x2EU] | (bytes[0x2FU] << 8U));
+  if (ReadU32(bytes, 0x30U) != kDmpEtc1A4 || texture.Width != 512U || texture.Height != 256U || payloadSize != 512U * 256U ||
+      payloadOffset > bytes.size() || payloadSize > bytes.size() - payloadOffset) {
+    SetError(error, "the TopScreen UI atlas is not SingleScreen 3.0's");
+    return false;
+  }
+  texture.EncodedPayload.assign(bytes.begin() + payloadOffset, bytes.begin() + payloadOffset + payloadSize);
+  mEntries.clear();
+  mProfileTextures.clear();
+  mProfileTextures.push_back(std::move(texture));
+  return true;
 }
 
 bool TopScreenTextureOverridePack::LoadBytes(

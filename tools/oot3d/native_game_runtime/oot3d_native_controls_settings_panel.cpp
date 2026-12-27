@@ -198,9 +198,9 @@ class NativeControlsSettingsPanel final
   NativeControlsSettingsPanel(
       std::shared_ptr<NativeControlConfigRuntime> controls,
       std::shared_ptr<TopScreenUiConfigRuntime> topScreen,
-      TitleGameplayOptionSet titleGameplay, bool nativeButtonOverlay)
+      TitleGameplayOptionSet titleGameplay, bool nativeButtonOverlay, bool topScreenHudOnly)
       : mControls(std::move(controls)), mTopScreen(std::move(topScreen)), mTitleGameplay(titleGameplay),
-        mNativeButtonOverlay(nativeButtonOverlay) {}
+        mNativeButtonOverlay(nativeButtonOverlay), mTopScreenHudOnly(topScreenHudOnly) {}
 
   [[nodiscard]] const char* Label() const noexcept override {
     return "Controls";
@@ -238,11 +238,12 @@ class NativeControlsSettingsPanel final
         if (ImGui::CollapsingHeader("Motion calibration")) DrawCalibration();
       });
       section("Shortcuts", [&] {
-        if (mTopScreen) DrawTopScreenActionBindings(mTopDraft);
+        if (mTopScreen) DrawTopScreenActionBindings(mTopDraft, !mTopScreenHudOnly);
         else ImGui::TextDisabled("TopScreen profile is not active");
       });
       section("Gameplay", [&] {
-        if (mTopScreen) DrawTopScreenGameplay(mTopDraft);
+        if (mTopScreen && !mTopScreenHudOnly) DrawTopScreenGameplay(mTopDraft);
+        else if (mTopScreen && mTitleGameplay.Any()) DrawTopScreenGameplay(mTopDraft, mTitleGameplay);
         else if (mTitleGameplay.Any()) {
           if (mTitleGameplay.QuickPutAway) {
             if (ImGui::Checkbox("Quick put away", &mControlDraft.QuickPutAway)) mControlDirty = true;
@@ -254,7 +255,8 @@ class NativeControlsSettingsPanel final
             if (ImGui::IsItemHovered())
               ImGui::SetTooltip("Holding A after a roll keeps running at the faster dash speed.");
           }
-        } else ImGui::TextDisabled("TopScreen profile is not active");
+        } else ImGui::TextDisabled(mTopScreenHudOnly ? "This game has no gameplay options"
+                                                     : "TopScreen profile is not active");
       });
       section("Touch", [&] { DrawTouch(); });
       ImGui::EndTabBar();
@@ -711,6 +713,7 @@ class NativeControlsSettingsPanel final
       mStatus = "Layout reset";
     }
     ImGui::EndDisabled();
+    if (mTopScreenHudOnly) return;
     if (mTopScreen == nullptr) {
       ImGui::TextDisabled("TopScreen profile is not active");
       return;
@@ -861,6 +864,7 @@ class NativeControlsSettingsPanel final
   // draft so the Esc menu's Game > Gameplay rows show the same state.
   TitleGameplayOptionSet mTitleGameplay;
   bool mNativeButtonOverlay = false;
+  bool mTopScreenHudOnly = false;
   NativeControlConfig mControlDraft;
   TopScreenUiConfig mTopDraft;
   NativeControlConfig mSavedControls;
@@ -886,9 +890,9 @@ std::shared_ptr<Fast::Extension::GraphicsSettingsPanelTab>
 CreateNativeControlsSettingsPanel(
     std::shared_ptr<NativeControlConfigRuntime> controls,
     std::shared_ptr<TopScreenUiConfigRuntime> topScreen,
-    TitleGameplayOptionSet titleGameplay, bool nativeButtonOverlay) {
+    TitleGameplayOptionSet titleGameplay, bool nativeButtonOverlay, bool topScreenHudOnly) {
   return std::make_shared<NativeControlsSettingsPanel>(
-      std::move(controls), std::move(topScreen), titleGameplay, nativeButtonOverlay);
+      std::move(controls), std::move(topScreen), titleGameplay, nativeButtonOverlay, topScreenHudOnly);
 }
 
 } // namespace Oot3dNativeGame

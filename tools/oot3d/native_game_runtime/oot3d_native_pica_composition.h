@@ -2,7 +2,9 @@
 
 #include "oot3d_native_pica_frontend.h"
 #include "oot3d_native_a32_lighting.h"
+#include "oot3d_native_ui_scopes.h"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -56,6 +58,52 @@ inline constexpr uint32_t kOot3dGameplayDrawEntry = 0x002E25F0U;
 inline constexpr uint32_t kOot3dModelQueueSubmitEntry = 0x00372170U;
 inline constexpr uint32_t kOot3dModelQueueSetSlotEntry = 0x0031487CU;
 
+// Where a title draws what the composition tells apart. Every OoT3D has the
+// same renderer and the same owners, at the addresses of its own code.bin.
+struct Oot3dNativePicaCompositionCode {
+    // A native draw owner, and the continuation of one call to it.
+    struct Scope {
+        uint32_t Entry = 0;
+        uint32_t Return = 0;
+        bool operator==(const Scope&) const = default;
+    };
+    uint32_t CommandListCursor = 0;
+    // The actor is in r0 at its destroy entry and in r4 where UpdateAll calls
+    // its init.
+    uint32_t ActorDestroy = 0;
+    uint32_t ActorInit = 0;
+    // Actor_Draw(play, actor), and where its call of actor+140 resumes.
+    uint32_t ActorDraw = 0;
+    uint32_t ActorDrawCallbackReturn = 0;
+    uint32_t GameplayDraw = 0;
+    uint32_t ModelQueueSubmit = 0;
+    uint32_t ModelQueueSetSlot = 0;
+    // Where the actors' projected shadows submit their models.
+    std::array<uint32_t, 3> ProjectedShadowReturns{};
+    uint32_t CmbSubmitDrawHandle = 0;
+    std::span<const uint32_t> CmbReturns;
+    // Of those, the ones without the model array in ModelArrayRegister and its
+    // index in r4.
+    std::array<uint32_t, 2> CmbReturnsWithoutArray{};
+    uint8_t ModelArrayRegister = 0;
+    uint32_t MeshPacketSubmit = 0;
+    uint32_t PrimitivePacketBuilder = 0;
+    std::span<const uint32_t> PrimitivePacketReturns;
+    std::span<const Scope> UiViews;
+    std::span<const Scope> AtmosphereScopes;
+    // Of the atmosphere: the owner whose selector is its object's, the one
+    // whose selector is in r2, and the queue executor that serves others too.
+    uint32_t ObjectKankyoDraw = 0;
+    uint32_t ConfiguredModelPass = 0;
+    uint32_t CommandListExecute = 0;
+    NativeA32LightingCode Lighting;
+
+    // Every address above the tracker observes, each once.
+    [[nodiscard]] std::vector<uint32_t> HookPcs() const;
+};
+
+// OoT3D EUR revision 0.
+[[nodiscard]] const Oot3dNativePicaCompositionCode& Oot3dEurPicaCompositionCode() noexcept;
 std::span<const uint32_t> Oot3dNativePicaCompositionHookPcs() noexcept;
 
 struct Oot3dNativePicaCompositionStats {
@@ -102,8 +150,13 @@ struct Oot3dNativePicaCompositionStats {
 // records byte provenance only; no PICA register, material, texture or scene
 // identity participates in classification.
 class Oot3dNativePicaCompositionTracker final
-    : public Oot3dPicaCommandListCompositionProvider {
+    : public Oot3dPicaCommandListCompositionProvider,
+      public Oot3dNativeUiScopes {
   public:
+    // Another title's addresses, before anything is observed.
+    void SetCode(const Oot3dNativePicaCompositionCode& code);
+    void BeginUi(uint32_t cursor) override;
+    void EndUi(uint32_t cursor, uint32_t sourcePc) override;
     void ObserveBlockEntry(uint32_t pc,
                            const oot3d::recomp::a32::GuestState& state,
                            oot3d::recomp::a32::MemoryBus& memory);
@@ -138,6 +191,12 @@ class Oot3dNativePicaCompositionTracker final
     };
 
     bool RecordPendingSpan(Oot3dPicaCommandListCompositionSpan span);
+    void RecordUi(const ActiveAtmosphereScope& scope, uint32_t end, uint32_t sourcePc);
+    [[nodiscard]] Oot3dPicaCompositionAttribution AttributionForCmbPass(uint8_t pass) const;
+    [[nodiscard]] uint32_t AtmosphereNativeValue(uint32_t sourcePc, const oot3d::recomp::a32::GuestState& state,
+                                                 oot3d::recomp::a32::MemoryBus& memory);
+
+    Oot3dNativePicaCompositionCode mCode = Oot3dEurPicaCompositionCode();
 
     static constexpr size_t MaximumPendingSpans = 16384U;
     struct QueuedComposition {

@@ -53,7 +53,8 @@ bool SubmitOot3dPicaVulkanDisplayTransfer(
     uint64_t renderTargetNamespace = 0,
     bool materializeGuest = false,
     Oot3d::Renderer::PicaPresentationMode presentationMode =
-        Oot3d::Renderer::PicaPresentationMode::Replace);
+        Oot3d::Renderer::PicaPresentationMode::Replace,
+    const std::array<float, 4>& presentationInset = {0.0F, 0.0F, 1.0F, 1.0F});
 
 bool ClearOot3dPicaVulkanRenderTarget(
     Oot3d::Renderer::PicaRenderBackend& renderingApi,

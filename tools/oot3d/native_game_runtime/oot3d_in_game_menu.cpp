@@ -590,6 +590,21 @@ void InGameMenu::BuildVideoTab(Menu::Document &document) {
     };
     labels.Modified = [this] { return mTopScreen.HudButtonLabels != TopScreenHudButtonLabels::Controller; };
     tab.Rows.push_back(std::move(labels));
+    if (mOwners.TopScreenHudOnly) {
+      // With the whole profile the minimap is one of F1's bindings.
+      Row minimap;
+      minimap.Key = "Minimap";
+      minimap.Kind = RowKind::Toggle;
+      minimap.Help = "The map of the area at the lower right.";
+      minimap.Read = [this] { return mTopScreen.MinimapVisible ? 1 : 0; };
+      minimap.Write = [this](int value) {
+        auto config = mTopScreen;
+        config.MinimapVisible = value != 0;
+        return ApplyTopScreen(config);
+      };
+      minimap.Modified = [this] { return !mTopScreen.MinimapVisible; };
+      tab.Rows.push_back(std::move(minimap));
+    }
   }
   document.Tabs.push_back(std::move(tab));
 }
@@ -933,7 +948,7 @@ void InGameMenu::BuildControlsTab(Menu::Document &document) {
     tab.Rows.push_back(overlayToggle("Hide with a controller",
                                      "Hides the on-screen controls while a game controller is used; a touch shows them.",
                                      &TouchOverlayValues::HideWithController));
-    if (mOwners.TopScreen)
+    if (mOwners.TopScreen && !mOwners.TopScreenHudOnly)
       tab.Rows.push_back(topScreenToggle("Game HUD on the controls",
                                          "Draws the HUD's own buttons and D-pad inside the on-screen controls and "
                                          "moves the minimap to the top-right corner.",
@@ -1125,34 +1140,44 @@ void InGameMenu::BuildGameTab(Menu::Document &document) {
       return row;
     };
     tab.Rows.push_back(Heading("Gameplay"));
-    tab.Rows.push_back(topScreenToggle("Quick put away", "Items can be put away immediately instead of after one second.",
-                                       &TopScreenUiConfig::QuickPutAway));
-    tab.Rows.push_back(topScreenToggle("Landing roll", "Roll when holding forward after a fall, as on the N64.",
-                                       &TopScreenUiConfig::LandingRollFix));
-    tab.Rows.push_back(topScreenToggle("Roll dash", "Hold the action button after a roll to dash.", &TopScreenUiConfig::RollDash));
-    tab.Rows.push_back(topScreenToggle("Aiming reticle", "Show a reticle while aiming the bow or slingshot.",
-                                       &TopScreenUiConfig::AimingReticle));
-    tab.Rows.push_back(topScreenToggle("3D rain", "Rain falls in the world around the camera and stops at roofs.",
-                                       &TopScreenUiConfig::Rain3d));
-    {
-      Row row;
-      row.Key = "Rain density";
-      row.Kind = RowKind::Number;
-      row.Help = "How many drops the 3D rain draws.";
-      row.Minimum = kTopScreenRainDensityMinimum;
-      row.Maximum = kTopScreenRainDensityMaximum;
-      row.Step = kTopScreenRainDensityStep;
-      row.Format = Percent;
-      row.Read = [this] { return static_cast<int>(mTopScreen.Rain3dDensityPercent); };
-      row.Write = [this](int value) {
-        auto config = mTopScreen;
-        config.Rain3dDensityPercent = static_cast<std::uint16_t>(value);
-        return ApplyTopScreen(config);
-      };
-      row.Available = [this] { return mTopScreen.Rain3d; };
-      row.UnavailableReason = "Turn 3D rain on first.";
-      row.Modified = [this] { return mTopScreen.Rain3dDensityPercent != TopScreenUiConfig{}.Rain3dDensityPercent; };
-      tab.Rows.push_back(std::move(row));
+    // All of them in the full profile; what the title has with its HUD alone.
+    const auto offered = [this](bool TitleGameplayOptionSet::*option) {
+      return !mOwners.TopScreenHudOnly || mOwners.TitleGameplay.*option;
+    };
+    if (offered(&TitleGameplayOptionSet::QuickPutAway))
+      tab.Rows.push_back(topScreenToggle("Quick put away", "Items can be put away immediately instead of after one second.",
+                                         &TopScreenUiConfig::QuickPutAway));
+    if (offered(&TitleGameplayOptionSet::LandingRoll))
+      tab.Rows.push_back(topScreenToggle("Landing roll", "Roll when holding forward after a fall, as on the N64.",
+                                         &TopScreenUiConfig::LandingRollFix));
+    if (offered(&TitleGameplayOptionSet::RollDash))
+      tab.Rows.push_back(topScreenToggle("Roll dash", "Hold the action button after a roll to dash.", &TopScreenUiConfig::RollDash));
+    if (offered(&TitleGameplayOptionSet::AimingReticle))
+      tab.Rows.push_back(topScreenToggle("Aiming reticle", "Show a reticle while aiming the bow or slingshot.",
+                                         &TopScreenUiConfig::AimingReticle));
+    if (offered(&TitleGameplayOptionSet::Rain3d)) {
+      tab.Rows.push_back(topScreenToggle("3D rain", "Rain falls in the world around the camera and stops at roofs.",
+                                         &TopScreenUiConfig::Rain3d));
+      {
+        Row row;
+        row.Key = "Rain density";
+        row.Kind = RowKind::Number;
+        row.Help = "How many drops the 3D rain draws.";
+        row.Minimum = kTopScreenRainDensityMinimum;
+        row.Maximum = kTopScreenRainDensityMaximum;
+        row.Step = kTopScreenRainDensityStep;
+        row.Format = Percent;
+        row.Read = [this] { return static_cast<int>(mTopScreen.Rain3dDensityPercent); };
+        row.Write = [this](int value) {
+          auto config = mTopScreen;
+          config.Rain3dDensityPercent = static_cast<std::uint16_t>(value);
+          return ApplyTopScreen(config);
+        };
+        row.Available = [this] { return mTopScreen.Rain3d; };
+        row.UnavailableReason = "Turn 3D rain on first.";
+        row.Modified = [this] { return mTopScreen.Rain3dDensityPercent != TopScreenUiConfig{}.Rain3dDensityPercent; };
+        tab.Rows.push_back(std::move(row));
+      }
     }
     {
       Row row;

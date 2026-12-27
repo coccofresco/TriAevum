@@ -34,6 +34,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
                    bool topScreenUiProfile,
                    bool topScreenFreeCameraEnabled,
                    const Oot3dNativeGame::NativeA32TouchSurface *topScreenTouchSurface,
+                   const Oot3dNativeGame::LowerScreenPlacement &lowerScreen,
                    Oot3dNativeGame::NativeControlConfigRuntime &controls,
                    const Oot3dNativeGame::NativeAimProfileTransform
                        &aimTransform,
@@ -181,6 +182,17 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   // canvas, so the pointer is mapped through the picture.
   const auto mapPointerToTouch = [&](bool pressed) {
     const auto pointer = window.GetMousePos();
+    if (lowerScreen.Visible || lowerScreen.Operated) {
+      const auto pixels = [](float fraction, uint32_t extent) {
+        return static_cast<int32_t>(std::lround(fraction * static_cast<float>(extent)));
+      };
+      return Oot3dNativeGame::MapHostPointerToNativeA32Touch(
+          pointer.x - static_cast<int32_t>(picture.X) - pixels(lowerScreen.Rect[0], picture.Width),
+          pointer.y - static_cast<int32_t>(picture.Y) - pixels(lowerScreen.Rect[1], picture.Height),
+          static_cast<uint32_t>(std::max(1, pixels(lowerScreen.Rect[2], picture.Width))),
+          static_cast<uint32_t>(std::max(1, pixels(lowerScreen.Rect[3], picture.Height))), pressed,
+          Oot3dNativeGame::NativeA32TouchPresentation::NativeLowerScreen320x240, nullptr);
+    }
     return Oot3dNativeGame::MapHostPointerToNativeA32Touch(
         pointer.x - static_cast<int32_t>(picture.X), pointer.y - static_cast<int32_t>(picture.Y),
         picture.Width, picture.Height, pressed,
@@ -293,7 +305,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   const bool sourceUsesMouse =
       config.NativeAimSource == NativeMotionSource::Mouse ||
       config.NativeAimSource == NativeMotionSource::Automatic ||
-      (topScreenUiProfile && topScreenFreeCameraEnabled &&
+      (topScreenFreeCameraEnabled &&
        (config.FreeCameraSource == NativeMotionSource::Mouse ||
         config.FreeCameraSource == NativeMotionSource::Automatic));
   const bool gameplayMouseEligible = ResolveNativeGameplayMouseOwnership(
@@ -323,8 +335,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
         fingers.push_back({touchId, finger->id, finger->x * windowWidth, finger->y * windowHeight});
     }
   }
-  const bool touchCameraGameplay = !hostGuiVisible && !nativeFrontendTouchEnabled && topScreenUiProfile &&
-                                   topScreenFreeCameraEnabled &&
+  const bool touchCameraGameplay = !hostGuiVisible && !nativeFrontendTouchEnabled && topScreenFreeCameraEnabled &&
                                    ThreeDsRecomp::Input::AnyTouchAnchored(
                                        ThreeDsRecomp::Input::OverlayTouchAnchors().Snapshot());
   const double touchSeconds =

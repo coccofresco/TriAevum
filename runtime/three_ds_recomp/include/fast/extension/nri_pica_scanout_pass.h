@@ -38,6 +38,8 @@ struct NriPicaScanoutDesc {
     uint32_t ScissorHeight = 0;
     std::array<float, 4> ClearColor{};
     bool Overlay = false;
+    // With Overlay: keeps the target but replaces the covered pixels.
+    bool OpaqueOverlay = false;
     // The target role decides both the pixel domain the pipeline samples and
     // the completion state it retires in: presentation scans out the packed
     // physical surface, an offscreen boundary materializes a surface-domain

@@ -1,5 +1,5 @@
 # Cross toolchain for the Windows x86_64 product built with llvm-mingw
-# (UCRT, libc++, lld) on a Linux build machine. Additive: the clang-cl/MSVC
+# (UCRT, libc++, lld) on a Linux or a Windows build machine. Additive: the clang-cl/MSVC
 # route (Oot3dLlvmClToolchain.cmake, vcpkg x64-windows-static) is unchanged.
 #
 # The pin is the llvm-mingw RELEASE identity, not a bare compiler version:
@@ -11,8 +11,17 @@
 # llvm-mingw-<tag>-ucrt-<host> directory.
 
 set(TRIAEVUM_LLVM_MINGW_RELEASE "20260519")
-set(TRIAEVUM_LLVM_MINGW_SHA256
-    "a48f8c2801508272ccde64d87a26747ecc5306623d9a080a42ed80dc61f79fa2")
+# One release, one archive per build host: the Linux tarball, and
+# llvm-mingw-20260519-ucrt-x86_64.zip for a native Windows build.
+if(CMAKE_HOST_WIN32)
+    set(TRIAEVUM_LLVM_MINGW_SHA256
+        "72dbd6e64614e3b3401998992d1bd9c8ace29e74611d71c80309ea71c3fb26f9")
+    set(_tri_mingw_exe ".exe")
+else()
+    set(TRIAEVUM_LLVM_MINGW_SHA256
+        "a48f8c2801508272ccde64d87a26747ecc5306623d9a080a42ed80dc61f79fa2")
+    set(_tri_mingw_exe "")
+endif()
 set(TRIAEVUM_LLVM_MINGW_CLANG_VERSION "22.1.6")
 
 set(CMAKE_SYSTEM_NAME Windows)
@@ -47,11 +56,11 @@ if(NOT _tri_mingw_hash STREQUAL TRIAEVUM_LLVM_MINGW_SHA256)
 endif()
 
 set(_tri_mingw_bin "${TRIAEVUM_LLVM_MINGW_ROOT}/bin")
-set(CMAKE_C_COMPILER "${_tri_mingw_bin}/x86_64-w64-mingw32-clang")
-set(CMAKE_CXX_COMPILER "${_tri_mingw_bin}/x86_64-w64-mingw32-clang++")
-set(CMAKE_RC_COMPILER "${_tri_mingw_bin}/x86_64-w64-mingw32-windres")
-set(CMAKE_AR "${_tri_mingw_bin}/llvm-ar" CACHE FILEPATH "" FORCE)
-set(CMAKE_RANLIB "${_tri_mingw_bin}/llvm-ranlib" CACHE FILEPATH "" FORCE)
+set(CMAKE_C_COMPILER "${_tri_mingw_bin}/x86_64-w64-mingw32-clang${_tri_mingw_exe}")
+set(CMAKE_CXX_COMPILER "${_tri_mingw_bin}/x86_64-w64-mingw32-clang++${_tri_mingw_exe}")
+set(CMAKE_RC_COMPILER "${_tri_mingw_bin}/x86_64-w64-mingw32-windres${_tri_mingw_exe}")
+set(CMAKE_AR "${_tri_mingw_bin}/llvm-ar${_tri_mingw_exe}" CACHE FILEPATH "" FORCE)
+set(CMAKE_RANLIB "${_tri_mingw_bin}/llvm-ranlib${_tri_mingw_exe}" CACHE FILEPATH "" FORCE)
 set(CMAKE_LINKER_TYPE LLD)
 
 execute_process(COMMAND "${CMAKE_C_COMPILER}" --version
@@ -69,8 +78,8 @@ set(CMAKE_CXX_FLAGS_INIT "-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00")
 # vcpkg ports, whose triplet chainloads this file and so never sees
 # VCPKG_C_FLAGS (CMake/vcpkg-triplets/x64-mingw-llvm.cmake passes the variable).
 if(DEFINED ENV{TRIAEVUM_BUILD_ROOT} AND NOT "$ENV{TRIAEVUM_BUILD_ROOT}" STREQUAL "")
-    string(APPEND CMAKE_C_FLAGS_INIT " -ffile-prefix-map=$ENV{TRIAEVUM_BUILD_ROOT}=/build")
-    string(APPEND CMAKE_CXX_FLAGS_INIT " -ffile-prefix-map=$ENV{TRIAEVUM_BUILD_ROOT}=/build")
+    string(APPEND CMAKE_C_FLAGS_INIT " \"-ffile-prefix-map=$ENV{TRIAEVUM_BUILD_ROOT}=/build\"")
+    string(APPEND CMAKE_CXX_FLAGS_INIT " \"-ffile-prefix-map=$ENV{TRIAEVUM_BUILD_ROOT}=/build\"")
 endif()
 # Released PE files carry no DWARF: the prebuilt static libraries (the
 # toolchain's mingw-w64 CRT, vcpkg ports) would otherwise embed their build

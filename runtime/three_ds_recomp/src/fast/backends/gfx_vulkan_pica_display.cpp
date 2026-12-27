@@ -464,9 +464,11 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             CreateNativePicaScanoutPipeline();
             descriptor = AllocateNativePicaScanoutDescriptorSet();
         }
-        const bool alphaOverlay = !copyBoundary &&
+        const bool insetOverlay = !copyBoundary &&
+            transfer.PresentationMode == GfxNativePicaPresentationMode::Inset;
+        const bool alphaOverlay = insetOverlay || (!copyBoundary &&
             transfer.PresentationMode ==
-                GfxNativePicaPresentationMode::AlphaOverlay;
+                GfxNativePicaPresentationMode::AlphaOverlay);
         const auto environmentEnabled = [](const char* name) {
             const char* value = std::getenv(name);
             return value != nullptr && std::string_view(value) == "1";
@@ -3902,6 +3904,15 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             const auto& rect = nativeUiGrid->Viewport;
             presentation = {rect[0], rect[1], rect[2], rect[3]};
         }
+        if (insetOverlay) {
+            const auto& inset = transfer.PresentationInset;
+            presentation = FitNativePicaPresentation(
+                std::max(1U, static_cast<uint32_t>(std::lround(inset[2] * static_cast<float>(picture.Width)))),
+                std::max(1U, static_cast<uint32_t>(std::lround(inset[3] * static_cast<float>(picture.Height)))),
+                static_cast<float>(display.Height), static_cast<float>(display.Width));
+            presentation.X += inset[0] * static_cast<float>(picture.Width);
+            presentation.Y += inset[1] * static_cast<float>(picture.Height);
+        }
         presentation.X += static_cast<float>(picture.X);
         presentation.Y += static_cast<float>(picture.Y);
         const VkViewport viewport{
@@ -3975,7 +3986,8 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             scissor.extent.height,
             {mClearColor[0], mClearColor[1],
              mClearColor[2], mClearColor[3]},
-            alphaOverlay}, scanoutBarrierPlan);
+            alphaOverlay,
+            insetOverlay}, scanoutBarrierPlan);
         if (nriScanout) {
             recordEffectPassTransitions(
                 mNriPicaScanoutPass.LastBarrierExecution());
@@ -4001,7 +4013,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             vkCmdSetScissor(command, 0, 1, &scissor);
             vkCmdBindPipeline(
                 command, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                alphaOverlay ? mNativePicaScanoutOverlayPipeline
+                alphaOverlay && !insetOverlay ? mNativePicaScanoutOverlayPipeline
                              : mNativePicaScanoutPipeline);
             vkCmdBindDescriptorSets(
                 command, VK_PIPELINE_BIND_POINT_GRAPHICS,

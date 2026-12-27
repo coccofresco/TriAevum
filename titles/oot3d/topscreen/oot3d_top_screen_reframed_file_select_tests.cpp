@@ -1,5 +1,6 @@
 #include "oot3d_top_screen_reframed_file_select.h"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstdlib>
@@ -52,6 +53,7 @@ oot3d::recomp::a32::GuestState Caller(NativeA32Memory &memory, std::uint32_t pc,
   state.r[14] = pc + 4U;
   state.r[15] = pc;
   Write(memory, kStack + 0x6CU, upperView ? 0x00419524U : 0x004197D4U);
+  Write(memory, kStack + 0x40U, kPass);
   return state;
 }
 
@@ -184,6 +186,39 @@ void TestLogoSplitAndRestore(NativeA32Memory &memory) {
   Require(IsViewport(branches.back(), 48U, 0, 384U, 180) &&
               branches.back().Return == kReframedFileLogoCall + 4U,
           "the late overlay viewport (48,0,384,180) did not end the logo site");
+}
+
+// Before the logo is there and after it has gone the pass has the fade alone,
+// which covers the whole screen and is not one of the interface's draws.
+void TestFadeAloneCoversScreen(NativeA32Memory &memory) {
+  std::vector<std::uint32_t> observed;
+  TopScreenReframedFileSelect runtime(memory, {}, [&](std::uint32_t entry, bool begins) {
+    if (begins) observed.push_back(entry);
+    return false;
+  });
+  SetFileSelect(memory, 3U);
+  constexpr std::uint32_t node = 0x00750000U;
+  Write(memory, kPass + 0x24U, 1U);
+  Write(memory, kPass + 0x764U, 0U);
+  Write(memory, kPass + 0x394U, node);
+  Write(memory, node, 0x004EBD60U);
+  WriteF(memory, node + 60U, 200.0F);
+  WriteF(memory, node + 64U, 120.0F);
+  auto state = Caller(memory, kReframedFileLogoCall);
+  auto branches = Run(runtime, kReframedFileLogoCall, state);
+  Require(branches.size() == 3U && IsViewport(branches[0], 0U, 0, 480U, 400) && branches[1].Target == 0x004228E4U &&
+              IsViewport(branches[2], 48U, 0, 384U, 180),
+          "the fade alone does not cover the screen");
+  Require(std::find(observed.begin(), observed.end(), 0x004228E4U) == observed.end(),
+          "the fade is told as one of the interface's draws");
+  // The logo alone is not centred there: it keeps its place, as the interface's.
+  WriteF(memory, node + 60U, 199.5F);
+  observed.clear();
+  state = Caller(memory, kReframedFileLogoCall);
+  branches = Run(runtime, kReframedFileLogoCall, state);
+  Require(branches.size() == 3U && IsViewport(branches[0], 290U, 114, 324U, 324) &&
+              std::find(observed.begin(), observed.end(), 0x004228E4U) != observed.end(),
+          "the logo alone lost its place");
 }
 
 void TestCaptionCallbackAndBoards(NativeA32Memory &memory) {
@@ -361,6 +396,7 @@ int main() {
   TestFinishDrawsInterfaceTwice(memory);
   TestSceneKeepsAspect(memory);
   TestLogoSplitAndRestore(memory);
+  TestFadeAloneCoversScreen(memory);
   TestCaptionCallbackAndBoards(memory);
   TestLeatherSkipped(memory);
   TestBoardGeometry(memory);

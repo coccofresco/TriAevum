@@ -41,6 +41,7 @@ enum NativeA32HostKey : uint32_t {
     kNativeHostKeyCameraDown = 1U << 5,    // Q
     kNativeHostKeyCameraUp = 1U << 6,      // E
     kNativeHostKeyHideHud = 1U << 7,       // Photo mode > Hide HUD (toggle)
+    kNativeHostKeyLowerScreen = 1U << 8,   // F3
 };
 uint32_t NativeA32HostKeyMask(const std::string& name);
 

@@ -1,6 +1,7 @@
 #include "oot3d_top_screen_dpad_presentation.h"
 
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_top_screen_guest_addresses.h"
 #include "oot3d_ui/ui_contract_types.h"
 #include "oot3d_ui/ui_pause_atlas_regions.h"
 
@@ -15,7 +16,6 @@ using oot3d::ui::ItemId;
 constexpr std::array<float, 4> kCenterX{30, 29, 9, 51};
 constexpr std::array<float, 4> kCenterY{45, 90, 67, 67};
 constexpr float kIconSize = 14.0F; // literal 005D7D14
-constexpr std::uint32_t kSave = 0x00587958U;
 
 std::optional<ItemId> ResolveItem(TopScreenDpadAction action,
                                   const TopScreenDpadPresentationState &s) {
@@ -83,6 +83,7 @@ bool ReadTopScreenDpadPresentationState(NativeA32Memory &memory,
   if (!state)
     return false;
   TopScreenDpadPresentationState result;
+  const std::uint32_t kSave = TopScreenGuestAddress(0x00587958U);
   std::uint32_t age = 0;
   if (!memory.Read32(kSave + 4, &age) ||
       !memory.Read16(kSave + 0xB6, &result.OwnedEquipment) ||
@@ -93,7 +94,7 @@ bool ReadTopScreenDpadPresentationState(NativeA32Memory &memory,
   result.Child = age != 0;
   const auto owns = [&](std::uint8_t item, bool *owned) {
     std::uint8_t slot = 0, stored = 0xFF;
-    if (!memory.Read8(0x0053CC44U + item, &slot))
+    if (!memory.Read8(TopScreenGuestAddress(0x0053CC44U) + item, &slot))
       return false;
     if (slot <= 0x17 && !memory.Read8(kSave + 0x8C + slot, &stored))
       return false;

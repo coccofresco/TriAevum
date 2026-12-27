@@ -1002,11 +1002,12 @@ bool ReadTopScreenItemDescriptionInputs(NativeA32Memory &memory,
                                         TopScreenItemDescriptionInputs *inputs) {
   if (inputs == nullptr) return false;
   std::uint32_t row = 0U, gearCursor = 0U;
-  if (!memory.Read32(0x0050672CU, &inputs->Items) ||
-      !memory.Read32(0x00504484U, &inputs->Gear) ||
-      !memory.Read32(0x0050A530U, &inputs->System) ||
-      !memory.Read32(0x0050AF68U, &inputs->Controller) ||
-      !memory.Read32(0x00506774U, &row) || !memory.Read32(0x0050448CU, &gearCursor))
+  if (!memory.Read32(TopScreenGuestAddress(0x0050672CU), &inputs->Items) ||
+      !memory.Read32(TopScreenGuestAddress(0x00504484U), &inputs->Gear) ||
+      !memory.Read32(TopScreenGuestAddress(0x0050A530U), &inputs->System) ||
+      !memory.Read32(TopScreenGuestAddress(0x0050AF68U), &inputs->Controller) ||
+      !memory.Read32(TopScreenGuestAddress(0x00506774U), &row) ||
+      !memory.Read32(TopScreenGuestAddress(0x0050448CU), &gearCursor))
     return false;
   inputs->ItemsCursorRow = static_cast<std::int32_t>(row);
   inputs->GearCursor = static_cast<std::int32_t>(gearCursor);

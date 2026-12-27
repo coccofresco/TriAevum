@@ -11,177 +11,115 @@
 namespace Oot3dNativeGame {
 namespace {
 
-constexpr uint32_t kPicaCommandListCursorAddress = 0x0054CC4CU;
+using Scope = Oot3dNativePicaCompositionCode::Scope;
+
 constexpr uint32_t kMeshPacketByteCountOffset = 0x10U;
 // Proven ABI: oot3d_typed_actor_lifecycle.cpp reads actor r0 at destroy
 // entry and actor r4 at the UpdateAll init-callback dispatch.
 constexpr uint32_t kTemporalActorDestroy = 0x002D644CU;
 constexpr uint32_t kTemporalActorInit = 0x004615D8U;
+constexpr uint32_t kPicaCommandListCursorAddress = 0x0054CC4CU;
 // Exact UI draw owners from ui_native_workflow_closure. The enclosing
 // DrawViewPass also executes scene callbacks and must NOT be classified UI.
 constexpr std::array kUiViews{
-    std::pair{kOot3dGameplayHudDrawEntry, 0x003004E0U},
-    std::pair{0x0041EC50U, 0x00419830U},
+    Scope{kOot3dGameplayHudDrawEntry, 0x003004E0U},
+    Scope{0x0041EC50U, 0x00419830U},
     // TopScreen System overlay inside the completed gameplay view; Reframed's
     // file interface drawn again there, with its overlay groups.
-    std::pair{0x0041EC50U, 0x0030055CU},
-    std::pair{0x0041F308U, 0x0030055CU},
+    Scope{0x0041EC50U, 0x0030055CU},
+    Scope{0x0041F308U, 0x0030055CU},
     // Reframed's split title logo, drawn twice from its own call site.
-    std::pair{0x004228E4U, 0x00300520U},
-    std::pair{0x0041F308U, 0x0041983CU},
-    std::pair{0x00425930U, 0x0041EB14U},
+    Scope{0x004228E4U, 0x00300520U},
+    Scope{0x0041F308U, 0x0041983CU},
+    Scope{0x00425930U, 0x0041EB14U},
     // Orthographic renderer-local backdrop (single model at GraphRenderer+743C).
-    std::pair{0x002FFF7CU, 0x00419824U},
+    Scope{0x002FFF7CU, 0x00419824U},
     // Renderer orthographic deferred-model queue 6 (including Hint/Visions).
     // 0041AFAC installs its own UI projection before consuming the queue;
     // neither the shared queue executor nor its update/enqueue callers own UI.
-    std::pair{0x0041AFACU, 0x00419890U},
+    Scope{0x0041AFACU, 0x00419890U},
     // Screen-space overlay queue 4, consumed after DrawViewPass's UI projection.
     // Includes Hint primitives enqueued earlier by 0047087C/00483D10.
-    std::pair{0x004228E4U, 0x00300524U},
+    Scope{0x004228E4U, 0x00300524U},
     // HintMovie_Init installs these two native UI dispatch callbacks in
     // GraphRenderer+7440/+7444. Only their exact invocation sites are UI.
-    std::pair{0x00471F60U, 0x0030051CU},
-    std::pair{0x00477E30U, 0x0041984CU},
+    Scope{0x00471F60U, 0x0030051CU},
+    Scope{0x00477E30U, 0x0041984CU},
     // Message renderers in DrawViewPass: backdrop/choice, auxiliary glyphs,
     // contextual message glyphs and the main message context.
-    std::pair{0x0042CB54U, 0x00300530U},
-    std::pair{0x0042A278U, 0x0030053CU},
-    std::pair{0x00427A3CU, 0x00300548U},
+    Scope{0x0042CB54U, 0x00300530U},
+    Scope{0x0042A278U, 0x0030053CU},
+    Scope{0x00427A3CU, 0x00300548U},
     // TopScreen 3.1 Visions list, drawn before the upper transfer 0x0041952C.
-    std::pair{0x0041EC50U, 0x0041952CU},
-    std::pair{0x00427A3CU, 0x0041952CU},
-    std::pair{0x0042CBCCU, 0x00300554U}};
+    Scope{0x0041EC50U, 0x0041952CU},
+    Scope{0x00427A3CU, 0x0041952CU},
+    Scope{0x0042CBCCU, 0x00300554U}};
 constexpr std::array kCmbReturnPcs{
     0x002FADDCU, 0x002FADF4U, 0x002FAEC0U, 0x002FAED8U,
     0x002FEA68U, 0x002FEA74U, 0x003FE408U, 0x003FE414U,
     0x003FE430U, 0x003FE43CU,
 };
 
-struct AtmosphereScopeDescriptor {
-    uint32_t EntryPc;
-    std::span<const uint32_t> ReturnPcs;
-};
-
-constexpr std::array kObjectKankyoReturnPcs{kOot3dActorDrawCallbackReturn};
-constexpr std::array kSceneRendererReturnPcs{
-    0x002E2B8CU, 0x002E2BB8U, 0x0045D3E8U};
-constexpr std::array kGameplayFadeReturnPcs{0x002E2BD0U};
-constexpr std::array kRandomizedOverlayReturnPcs{0x002E2BDCU};
-constexpr std::array kRandomizedModelsReturnPcs{0x002E2BE8U};
-constexpr std::array kPrecipitationReturnPcs{0x002E2CD0U};
-constexpr std::array kCosineOverlayReturnPcs{0x002E2D2CU};
-constexpr std::array kProjectedOverlayReturnPcs{0x002E2D34U};
-constexpr std::array kNormalizedColorReturnPcs{0x002E2D78U, 0x002E2DA4U};
-// Gameplay_Draw builds the native environment queue through the owners above,
-// then executes that queue at 0x002E2C00. The same generic executor services
-// unrelated queues elsewhere, so only this exact continuation is atmospheric.
-constexpr std::array kGameplayAtmosphereQueueReturnPcs{0x002E2C04U};
-// The only native xref to this primitive consumer is the kankyo/effect render
-// context submit at 0x003FBC58.
-constexpr std::array kKankyoEffectPrimitiveReturnPcs{0x003FBC5CU};
 constexpr std::array kPrimitivePacketReturnPcs{
     0x003FB984U, 0x003FB998U, 0x004527BCU};
 
 constexpr std::array kAtmosphereScopes{
-    AtmosphereScopeDescriptor{kOot3dObjectKankyoDrawEntry,
-                              kObjectKankyoReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dSceneRendererSubmitConfiguredModelPassEntry,
-        kSceneRendererReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dEnvironmentRendererUpdateGameplayFadeLayersEntry,
-        kGameplayFadeReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dEnvironmentRendererUpdateRandomizedOverlayEntry,
-        kRandomizedOverlayReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawRandomizedTextureStageModelsEntry,
-        kRandomizedModelsReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawPrecipitationEffectsEntry,
-        kPrecipitationReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawCosineScaledOverlayEntry,
-        kCosineOverlayReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dGameplayDrawConfiguredProjectedOverlayEntry,
-        kProjectedOverlayReturnPcs},
-    AtmosphereScopeDescriptor{
-        kOot3dEnvironmentRendererSubmitNormalizedColor4Entry,
-        kNormalizedColorReturnPcs},
-    AtmosphereScopeDescriptor{kOot3dRendererCommandListExecuteEntry,
-                              kGameplayAtmosphereQueueReturnPcs},
-    AtmosphereScopeDescriptor{kOot3dKankyoEffectPrimitiveDrawEntry,
-                              kKankyoEffectPrimitiveReturnPcs},
+    Scope{kOot3dObjectKankyoDrawEntry, kOot3dActorDrawCallbackReturn},
+    Scope{kOot3dSceneRendererSubmitConfiguredModelPassEntry, 0x002E2B8CU},
+    Scope{kOot3dSceneRendererSubmitConfiguredModelPassEntry, 0x002E2BB8U},
+    Scope{kOot3dSceneRendererSubmitConfiguredModelPassEntry, 0x0045D3E8U},
+    Scope{kOot3dEnvironmentRendererUpdateGameplayFadeLayersEntry, 0x002E2BD0U},
+    Scope{kOot3dEnvironmentRendererUpdateRandomizedOverlayEntry, 0x002E2BDCU},
+    Scope{kOot3dGameplayDrawRandomizedTextureStageModelsEntry, 0x002E2BE8U},
+    Scope{kOot3dGameplayDrawPrecipitationEffectsEntry, 0x002E2CD0U},
+    Scope{kOot3dGameplayDrawCosineScaledOverlayEntry, 0x002E2D2CU},
+    Scope{kOot3dGameplayDrawConfiguredProjectedOverlayEntry, 0x002E2D34U},
+    Scope{kOot3dEnvironmentRendererSubmitNormalizedColor4Entry, 0x002E2D78U},
+    Scope{kOot3dEnvironmentRendererSubmitNormalizedColor4Entry, 0x002E2DA4U},
+    // Gameplay_Draw builds the native environment queue through the owners
+    // above, then executes that queue at 0x002E2C00. The same generic executor
+    // services unrelated queues elsewhere, so only this exact continuation is
+    // atmospheric.
+    Scope{kOot3dRendererCommandListExecuteEntry, 0x002E2C04U},
+    // The only native xref to this primitive consumer is the kankyo/effect
+    // render context submit at 0x003FBC58.
+    Scope{kOot3dKankyoEffectPrimitiveDrawEntry, 0x003FBC5CU},
 };
 
-constexpr auto BuildCompositionHookPcs() {
-    constexpr size_t count =
-        8U + kUiViews.size() * 2U + kCmbReturnPcs.size() +
-        (kObjectKankyoReturnPcs.size() + kSceneRendererReturnPcs.size() +
-         kGameplayFadeReturnPcs.size() +
-         kRandomizedOverlayReturnPcs.size() +
-         kRandomizedModelsReturnPcs.size() +
-         kPrecipitationReturnPcs.size() + kCosineOverlayReturnPcs.size() +
-         kProjectedOverlayReturnPcs.size() +
-         kNormalizedColorReturnPcs.size() +
-         kGameplayAtmosphereQueueReturnPcs.size() +
-         kKankyoEffectPrimitiveReturnPcs.size()) +
-        kAtmosphereScopes.size() + 1U + kPrimitivePacketReturnPcs.size() +
-        kNativeA32LightingHookPcs.size();
-    std::array<uint32_t, count> hooks{};
-    size_t cursor = 0;
-    for (const auto& [entry, returnPc] : kUiViews) {
-        hooks[cursor++] = entry;
-        hooks[cursor++] = returnPc;
-    }
-    hooks[cursor++] = kOot3dCmbRendererSubmitDrawHandleEntry;
-    hooks[cursor++] = kOot3dMeshCommandPacketSubmitEntry;
-    hooks[cursor++] = kOot3dGameplayDrawEntry;
-    hooks[cursor++] = kOot3dModelQueueSubmitEntry;
-    hooks[cursor++] = kOot3dModelQueueSetSlotEntry;
-    hooks[cursor++] = kOot3dActorDrawEntry;
-    hooks[cursor++] = kTemporalActorDestroy;
-    hooks[cursor++] = kTemporalActorInit;
-    for (const auto pc : kCmbReturnPcs) {
-        hooks[cursor++] = pc;
-    }
-    for (const auto& descriptor : kAtmosphereScopes) {
-        hooks[cursor++] = descriptor.EntryPc;
-        for (const auto pc : descriptor.ReturnPcs) {
-            hooks[cursor++] = pc;
-        }
-    }
-    hooks[cursor++] = kOot3dPicaPrimitivePacketBuilderEntry;
-    for (const auto pc : kPrimitivePacketReturnPcs) {
-        hooks[cursor++] = pc;
-    }
-    for (const auto pc : kNativeA32LightingHookPcs) {
-        hooks[cursor++] = pc;
-    }
-    return hooks;
-}
-
-constexpr auto kCompositionHookPcs = BuildCompositionHookPcs();
+constexpr Oot3dNativePicaCompositionCode kEurCode{
+    .CommandListCursor = kPicaCommandListCursorAddress,
+    .ActorDestroy = kTemporalActorDestroy,
+    .ActorInit = kTemporalActorInit,
+    .ActorDraw = kOot3dActorDrawEntry,
+    .ActorDrawCallbackReturn = kOot3dActorDrawCallbackReturn,
+    .GameplayDraw = kOot3dGameplayDrawEntry,
+    .ModelQueueSubmit = kOot3dModelQueueSubmitEntry,
+    .ModelQueueSetSlot = kOot3dModelQueueSetSlotEntry,
+    // Exact BL continuations in ActorShadow_SubmitFootModel,
+    // ActorShadow_DrawFeet's floor-aligned helper and ActorShadow_Draw.
+    .ProjectedShadowReturns = {0x001D04DCU, 0x0033E684U, 0x0033EA3CU},
+    .CmbSubmitDrawHandle = kOot3dCmbRendererSubmitDrawHandleEntry,
+    .CmbReturns = kCmbReturnPcs,
+    // The model-array consumers 002FAD2C, 002FAE10 and 003FE374 keep the array
+    // in r8 and its current index in r4 at these CMB calls. 002FEA30 uses a
+    // different layout and is deliberately excluded.
+    .CmbReturnsWithoutArray = {0x002FEA68U, 0x002FEA74U},
+    .ModelArrayRegister = 8U,
+    .MeshPacketSubmit = kOot3dMeshCommandPacketSubmitEntry,
+    .PrimitivePacketBuilder = kOot3dPicaPrimitivePacketBuilderEntry,
+    .PrimitivePacketReturns = kPrimitivePacketReturnPcs,
+    .UiViews = kUiViews,
+    .AtmosphereScopes = kAtmosphereScopes,
+    .ObjectKankyoDraw = kOot3dObjectKankyoDrawEntry,
+    .ConfiguredModelPass = kOot3dSceneRendererSubmitConfiguredModelPassEntry,
+    .CommandListExecute = kOot3dRendererCommandListExecuteEntry,
+    .Lighting = {},
+};
 
 void SetError(std::string* error, std::string_view message) {
     if (error != nullptr) {
         *error = message;
     }
-}
-
-Oot3dPicaCompositionAttribution AttributionForCmbPass(uint8_t pass) {
-    // CmbRenderer_SubmitDrawHandle stores this byte at renderer+0x15 and uses
-    // it to split MSHS meshes at the native +0x0C boundary. Native control
-    // flow submits pass 0 before pass 1 throughout the model-list owners.
-    return {
-        pass == 0U ? Oot3dPicaCompositionLayer::OpaqueWorld
-                   : Oot3dPicaCompositionLayer::TransparentWorld,
-        Oot3dPicaCompositionProvenance::NativeCmbDrawPass,
-        kOot3dCmbRendererSubmitDrawHandleEntry,
-        pass,
-    };
 }
 
 Oot3dPicaCompositionAttribution AttributionForAtmosphere(
@@ -194,36 +132,8 @@ Oot3dPicaCompositionAttribution AttributionForAtmosphere(
     };
 }
 
-const AtmosphereScopeDescriptor* FindAtmosphereScope(uint32_t pc) {
-    const auto found = std::find_if(
-        kAtmosphereScopes.begin(), kAtmosphereScopes.end(),
-        [pc](const auto& descriptor) { return descriptor.EntryPc == pc; });
-    return found == kAtmosphereScopes.end() ? nullptr : &*found;
-}
-
 bool Contains(std::span<const uint32_t> values, uint32_t value) {
     return std::find(values.begin(), values.end(), value) != values.end();
-}
-
-uint32_t AtmosphereNativeValue(
-    uint32_t sourcePc, const oot3d::recomp::a32::GuestState& state,
-    oot3d::recomp::a32::MemoryBus& memory,
-    Oot3dNativePicaCompositionStats& stats) {
-    if (sourcePc == kOot3dObjectKankyoDrawEntry) {
-        uint16_t selector = std::numeric_limits<uint16_t>::max();
-        if (!memory.Read16(state.r[0] + 0x1CU, &selector)) {
-            ++stats.AtmosphereSelectorReadFailures;
-        }
-        return selector;
-    }
-    if (sourcePc == kOot3dSceneRendererSubmitConfiguredModelPassEntry) {
-        // The sky model selector. r3 is the sky blend, which the game steps
-        // every few frames as the sky colour changes: a draw parameter, not an
-        // identity. Keeping it here made the same sky a new draw at each step,
-        // so visual interpolation could not match it and the sky stuttered.
-        return state.r[2] & 0xFFFFU;
-    }
-    return 0U;
 }
 
 bool SameAttribution(const Oot3dPicaCompositionAttribution& left,
@@ -233,8 +143,96 @@ bool SameAttribution(const Oot3dPicaCompositionAttribution& left,
 
 } // namespace
 
+const Oot3dNativePicaCompositionCode& Oot3dEurPicaCompositionCode() noexcept {
+    return kEurCode;
+}
+
+std::vector<uint32_t> Oot3dNativePicaCompositionCode::HookPcs() const {
+    std::vector<uint32_t> hooks{
+        ActorDestroy, ActorInit, ActorDraw, ActorDrawCallbackReturn, GameplayDraw, ModelQueueSubmit,
+        ModelQueueSetSlot, CmbSubmitDrawHandle, MeshPacketSubmit, PrimitivePacketBuilder};
+    hooks.insert(hooks.end(), CmbReturns.begin(), CmbReturns.end());
+    hooks.insert(hooks.end(), PrimitivePacketReturns.begin(), PrimitivePacketReturns.end());
+    for (const auto scopes : {UiViews, AtmosphereScopes}) {
+        for (const auto& scope : scopes) {
+            hooks.push_back(scope.Entry);
+            hooks.push_back(scope.Return);
+        }
+    }
+    const auto lighting = Lighting.HookPcs();
+    hooks.insert(hooks.end(), lighting.begin(), lighting.end());
+    std::sort(hooks.begin(), hooks.end());
+    hooks.erase(std::unique(hooks.begin(), hooks.end()), hooks.end());
+    return hooks;
+}
+
 std::span<const uint32_t> Oot3dNativePicaCompositionHookPcs() noexcept {
-    return kCompositionHookPcs;
+    static const std::vector<uint32_t> hooks = kEurCode.HookPcs();
+    return hooks;
+}
+
+void Oot3dNativePicaCompositionTracker::SetCode(const Oot3dNativePicaCompositionCode& code) {
+    mCode = code;
+    mLighting.SetCode(code.Lighting);
+}
+
+Oot3dPicaCompositionAttribution Oot3dNativePicaCompositionTracker::AttributionForCmbPass(uint8_t pass) const {
+    // CmbRenderer_SubmitDrawHandle stores this byte at renderer+0x15 and uses
+    // it to split MSHS meshes at the native +0x0C boundary. Native control
+    // flow submits pass 0 before pass 1 throughout the model-list owners.
+    return {
+        pass == 0U ? Oot3dPicaCompositionLayer::OpaqueWorld
+                   : Oot3dPicaCompositionLayer::TransparentWorld,
+        Oot3dPicaCompositionProvenance::NativeCmbDrawPass,
+        mCode.CmbSubmitDrawHandle,
+        pass,
+    };
+}
+
+uint32_t Oot3dNativePicaCompositionTracker::AtmosphereNativeValue(
+    uint32_t sourcePc, const oot3d::recomp::a32::GuestState& state,
+    oot3d::recomp::a32::MemoryBus& memory) {
+    if (sourcePc == mCode.ObjectKankyoDraw) {
+        uint16_t selector = std::numeric_limits<uint16_t>::max();
+        if (!memory.Read16(state.r[0] + 0x1CU, &selector)) {
+            ++mStats.AtmosphereSelectorReadFailures;
+        }
+        return selector;
+    }
+    if (sourcePc == mCode.ConfiguredModelPass) {
+        // The sky model selector. r3 is the sky blend, which the game steps
+        // every few frames as the sky colour changes: a draw parameter, not an
+        // identity. Keeping it here made the same sky a new draw at each step,
+        // so visual interpolation could not match it and the sky stuttered.
+        return state.r[2] & 0xFFFFU;
+    }
+    return 0U;
+}
+
+void Oot3dNativePicaCompositionTracker::RecordUi(const ActiveAtmosphereScope& scope, uint32_t end,
+                                                 uint32_t sourcePc) {
+    if (scope.BeginAddressValid && end > scope.BeginAddress && !(end & 7U) && !(scope.BeginAddress & 7U) &&
+        RecordPendingSpan({scope.BeginAddress, end,
+                {Oot3dPicaCompositionLayer::Ui, Oot3dPicaCompositionProvenance::NativeUiLifecycle,
+                 sourcePc, 0U}})) ++mStats.UiCommandSpans;
+    ++mStats.UiScopeExits;
+}
+
+void Oot3dNativePicaCompositionTracker::BeginUi(uint32_t cursor) {
+    if (mActiveUiScope) return;
+    ActiveAtmosphereScope scope{};
+    scope.BeginAddress = cursor;
+    scope.BeginAddressValid = true;
+    mActiveUiScope = std::move(scope);
+    ++mStats.UiScopeEntries;
+}
+
+void Oot3dNativePicaCompositionTracker::EndUi(uint32_t cursor, uint32_t sourcePc) {
+    // One the game itself opened, which has a return, ends there.
+    if (!mActiveUiScope || mActiveUiScope->ReturnPc != 0U) return;
+    const auto scope = std::move(*mActiveUiScope);
+    mActiveUiScope.reset();
+    RecordUi(scope, cursor, sourcePc);
 }
 
 bool Oot3dNativePicaCompositionTracker::RecordPendingSpan(
@@ -290,11 +288,11 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
     uint32_t pc, const oot3d::recomp::a32::GuestState& state,
     oot3d::recomp::a32::MemoryBus& memory) {
     mLighting.ObserveBlockEntry(pc, state, memory);
-    if (pc == kTemporalActorDestroy || pc == kTemporalActorInit)
-        mActorLifetimes.erase(pc == kTemporalActorDestroy ? state.r[0] : state.r[4]);
-    // Actor_Draw(play, actor) invokes actor+140 and resumes at 002D6314.
+    if (pc == mCode.ActorDestroy || pc == mCode.ActorInit)
+        mActorLifetimes.erase(pc == mCode.ActorDestroy ? state.r[0] : state.r[4]);
+    // Actor_Draw(play, actor) invokes actor+140 and resumes at its return.
     // Tag the producer's queue slots; rigid actor meshes are not static world.
-    if (pc == kOot3dActorDrawEntry) {
+    if (pc == mCode.ActorDraw) {
         uint16_t actorId = 0;
         uint64_t identity = 0;
         if (memory.Read16(state.r[1], &actorId))
@@ -306,19 +304,15 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             mActorLifetimes.emplace(state.r[1], mNextTemporalLifetime);
         }
         mActorDrawStack.push_back(identity);
-    } else if (pc == kOot3dActorDrawCallbackReturn && !mActorDrawStack.empty()) {
+    } else if (pc == mCode.ActorDrawCallbackReturn && !mActorDrawStack.empty()) {
         mActorDrawStack.pop_back();
     }
-    if (pc == kOot3dGameplayDrawEntry) {
+    if (pc == mCode.GameplayDraw) {
         mProjectedShadowRenderers.clear();
         mQueuedComposition.clear();
         mActorDrawStack.clear();
         mLighting.CaptureSceneLights(state.r[0], memory);
-    } else if (pc == kOot3dModelQueueSubmitEntry &&
-               (state.r[14] == 0x001D04DCU || state.r[14] == 0x0033E684U ||
-                state.r[14] == 0x0033EA3CU)) {
-        // Exact BL continuations in ActorShadow_SubmitFootModel,
-        // ActorShadow_DrawFeet's floor-aligned helper and ActorShadow_Draw.
+    } else if (pc == mCode.ModelQueueSubmit && Contains(mCode.ProjectedShadowReturns, state.r[14])) {
         // Observe after their model allocation/selection.
         // Player_DrawFeetShadow (00297E04) delegates to ActorShadow_DrawFeet
         // (001D04F4), whose floor-aligned models queue from helper 0033E450.
@@ -336,8 +330,8 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             }
         }
     }
-    if (pc == kOot3dModelQueueSetSlotEntry) {
-        // 0031487C stores model r2 in the exact eight-byte queue slot r1.
+    if (pc == mCode.ModelQueueSetSlot) {
+        // The setter (EUR 0031487C) stores model r2 in the exact eight-byte queue slot r1.
         // Keep the producer's ownership on that slot, not on the model: the
         // same model may also be submitted by an unrelated world/UI owner.
         const auto at = std::lower_bound(mQueuedComposition.begin(), mQueuedComposition.end(), state.r[1],
@@ -359,12 +353,13 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         }
         return;
     }
-    const auto ui = std::find(kUiViews.begin(), kUiViews.end(), std::pair{pc, state.r[14]});
-    if (ui != kUiViews.end() && !mActiveUiScope) {
+    const Scope called{pc, state.r[14]};
+    const auto ui = std::find(mCode.UiViews.begin(), mCode.UiViews.end(), called);
+    if (ui != mCode.UiViews.end() && !mActiveUiScope) {
         ActiveAtmosphereScope scope{};
         scope.SourcePc = pc;
         scope.ReturnPc = state.r[14];
-        scope.BeginAddressValid = memory.Read32(kPicaCommandListCursorAddress, &scope.BeginAddress);
+        scope.BeginAddressValid = memory.Read32(mCode.CommandListCursor, &scope.BeginAddress);
         mActiveUiScope = std::move(scope);
         ++mStats.UiScopeEntries;
         return;
@@ -373,17 +368,12 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         const auto scope = std::move(*mActiveUiScope);
         mActiveUiScope.reset();
         uint32_t end = 0;
-        if (scope.BeginAddressValid && memory.Read32(kPicaCommandListCursorAddress, &end) &&
-            end > scope.BeginAddress && !(end & 7U) && !(scope.BeginAddress & 7U)) {
-            if (RecordPendingSpan({scope.BeginAddress, end,
-                    {Oot3dPicaCompositionLayer::Ui, Oot3dPicaCompositionProvenance::NativeUiLifecycle,
-                     scope.SourcePc, 0U}})) ++mStats.UiCommandSpans;
-        }
-        ++mStats.UiScopeExits;
+        if (!memory.Read32(mCode.CommandListCursor, &end)) end = 0;
+        RecordUi(scope, end, scope.SourcePc);
         return;
     }
-    if (const auto* descriptor = FindAtmosphereScope(pc);
-        descriptor != nullptr) {
+    if (std::any_of(mCode.AtmosphereScopes.begin(), mCode.AtmosphereScopes.end(),
+                    [pc](const Scope& scope) { return scope.Entry == pc; })) {
         // The shared primitive writer services UI as well as environment draws.
         // Preserve the outer owner instead of relabelling its packets atmosphere.
         if (mActiveUiScope) return;
@@ -391,8 +381,9 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             ++mStats.NestedAtmosphereScopeEntries;
             return;
         }
-        if (!Contains(descriptor->ReturnPcs, state.r[14])) {
-            if (pc == kOot3dRendererCommandListExecuteEntry) {
+        if (std::find(mCode.AtmosphereScopes.begin(), mCode.AtmosphereScopes.end(), called) ==
+            mCode.AtmosphereScopes.end()) {
+            if (pc == mCode.CommandListExecute) {
                 ++mStats.IgnoredUnrelatedCommandListExecutions;
             } else {
                 ++mStats.InvalidAtmosphereReturnAddresses;
@@ -403,9 +394,9 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         scope.SourcePc = pc;
         scope.ReturnPc = state.r[14];
         scope.NativeValue =
-            AtmosphereNativeValue(pc, state, memory, mStats);
+            AtmosphereNativeValue(pc, state, memory);
         scope.BeginAddressValid = memory.Read32(
-            kPicaCommandListCursorAddress, &scope.BeginAddress);
+            mCode.CommandListCursor, &scope.BeginAddress);
         if (!scope.BeginAddressValid) {
             ++mStats.ReadFailures;
         }
@@ -420,7 +411,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         mActiveAtmosphereScope.reset();
         uint32_t endAddress = 0U;
         const bool endAddressValid =
-            memory.Read32(kPicaCommandListCursorAddress, &endAddress);
+            memory.Read32(mCode.CommandListCursor, &endAddress);
         const bool rangeValid =
             scope.BeginAddressValid && endAddressValid &&
             (scope.BeginAddress & 7U) == 0U &&
@@ -464,9 +455,9 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         return;
     }
 
-    if (pc == kOot3dCmbRendererSubmitDrawHandleEntry) {
+    if (pc == mCode.CmbSubmitDrawHandle) {
         const uint32_t pass = state.r[1];
-        if (pass > 1U || !Contains(kCmbReturnPcs, state.r[14])) {
+        if (pass > 1U || !Contains(mCode.CmbReturns, state.r[14])) {
             mActiveCmbPass.reset();
             mActiveCmbReturnPc.reset();
             mActiveCmbRenderer = 0;
@@ -489,11 +480,8 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         mActiveCmbAttribution.IsolatedLighting =
             mActiveCmbAttribution.NativeActorGeometry &&
             IsTitleLogoActor(mActiveCmbAttribution.NativeActorIdentity);
-        // The model-array consumers 002FAD2C, 002FAE10 and 003FE374 keep
-        // the array in r8 and its current index in r4 at these CMB calls.
-        // 002FEA30 uses a different layout and is deliberately excluded.
-        if (state.r[14] != 0x002FEA68U && state.r[14] != 0x002FEA74U) {
-            const uint64_t slot = uint64_t{state.r[8]} + uint64_t{state.r[4]} * 8U;
+        if (!Contains(mCode.CmbReturnsWithoutArray, state.r[14])) {
+            const uint64_t slot = uint64_t{state.r[mCode.ModelArrayRegister]} + uint64_t{state.r[4]} * 8U;
             const auto at = std::lower_bound(mQueuedComposition.begin(), mQueuedComposition.end(), slot,
                 [](const QueuedComposition& entry, uint64_t address) { return entry.SlotAddress < address; });
             if (at != mQueuedComposition.end() && at->SlotAddress == slot) {
@@ -543,16 +531,16 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         ++mStats.PrimitivePacketExits;
         return;
     }
-    if (Contains(kPrimitivePacketReturnPcs, pc)) {
+    if (Contains(mCode.PrimitivePacketReturns, pc)) {
         ++mStats.UnmatchedPrimitivePacketExits;
         return;
     }
-    if (pc == kOot3dPicaPrimitivePacketBuilderEntry) {
+    if (pc == mCode.PrimitivePacketBuilder) {
         if (mActivePrimitivePacket.has_value()) {
             ++mStats.NestedPrimitivePacketEntries;
             return;
         }
-        if (!Contains(kPrimitivePacketReturnPcs, state.r[14])) {
+        if (!Contains(mCode.PrimitivePacketReturns, state.r[14])) {
             ++mStats.InvalidPrimitivePacketReturnAddresses;
             return;
         }
@@ -576,7 +564,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             packet.Attribution = AttributionForAtmosphere(
                 mActiveAtmosphereScope->SourcePc,
                 mActiveAtmosphereScope->NativeValue);
-            packet.LightBinding.WorldToView = NativeA32LightingProbe::CaptureWorldToView(memory);
+            packet.LightBinding.WorldToView = NativeA32LightingProbe::CaptureWorldToView(memory, mCode.Lighting.Scene);
         } else if (mActiveCmbPass.has_value()) {
             packet.Attribution = mActiveCmbAttribution;
             packet.Attribution.NativeProjectedShadow = std::binary_search(
@@ -586,7 +574,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
             packet.Attribution = {
                 Oot3dPicaCompositionLayer::Unknown,
                 Oot3dPicaCompositionProvenance::NativeControlFlow,
-                kOot3dPicaPrimitivePacketBuilderEntry,
+                mCode.PrimitivePacketBuilder,
                 state.r[14],
             };
         }
@@ -594,7 +582,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         ++mStats.PrimitivePacketEntries;
         return;
     }
-    if (pc != kOot3dMeshCommandPacketSubmitEntry) {
+    if (pc != mCode.MeshPacketSubmit) {
         return;
     }
 
@@ -603,7 +591,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
     uint32_t cursor = 0U;
     if (!memory.Read32(state.r[0] + kMeshPacketByteCountOffset,
                        &byteCount) ||
-        !memory.Read32(kPicaCommandListCursorAddress, &cursor)) {
+        !memory.Read32(mCode.CommandListCursor, &cursor)) {
         ++mStats.ReadFailures;
         return;
     }
@@ -629,7 +617,7 @@ void Oot3dNativePicaCompositionTracker::ObserveBlockEntry(
         span.Attribution = AttributionForAtmosphere(
             mActiveAtmosphereScope->SourcePc,
             mActiveAtmosphereScope->NativeValue);
-        span.LightBinding.WorldToView = NativeA32LightingProbe::CaptureWorldToView(memory);
+        span.LightBinding.WorldToView = NativeA32LightingProbe::CaptureWorldToView(memory, mCode.Lighting.Scene);
         ++mStats.AtmospherePacketSpans;
         ++mStats.RecordedPacketSpans;
         mActiveAtmosphereScope->PacketSpans.push_back(std::move(span));

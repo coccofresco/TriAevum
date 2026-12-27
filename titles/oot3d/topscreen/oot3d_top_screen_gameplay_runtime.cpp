@@ -13,36 +13,29 @@
 
 namespace Oot3dNativeGame {
 namespace {
-// FUN_00360190 (r0 skeleton, r1 animation, r2 end animation, r3 mode,
-// s0 speed, s1 start frame, s2 end frame, s3 morph frames).
-constexpr std::uint32_t kAnimationChange = 0x00360190U;
+// AnimationChange (EUR FUN_00360190): r0 skeleton, r1 PlayState, r2 animation,
+// r3 mode, s0 speed, s1 start frame, s2 end frame, s3 morph frames.
 constexpr std::uint32_t kPlayerSkeleton = 0x254U;
 constexpr std::uint32_t kPlayerAnimationAge = 0x1B3U;
-constexpr std::uint32_t kLandingAnimationTable = 0x198U;
-constexpr std::uint32_t kLandingAnimationStack = 0x30U;
+constexpr std::uint32_t kLandingPlayStack = 0x30U;
 constexpr std::uint32_t kLandingTimer = 0x38U;
 // The floor web (3.1 0x005F4DA0): its "Link above" byte, Link's action, the
-// landing actions it accepts natively and the roll action per age (3.1
-// literal 0x005F4DE8, the table the landing roll's animations come from).
+// landing actions it accepts natively. The roll action per age is in the table
+// the landing roll's animations come from (3.1 literal 0x005F4DE8).
 constexpr std::uint32_t kPlayStatePlayerFromWeb = 0xACU; // r8 = play + 0x2000
 constexpr std::uint32_t kWebLinkAbove = 0x2C9U;
 constexpr std::uint32_t kWebLandingAction = 0x6BU;
 constexpr std::uint32_t kWebLandingActionHeavy = 0x95U;
-constexpr std::uint32_t kLandingRollActionTable = 0x0053A790U;
 
-// 3.0 0x005D8BA8 inputs.
-constexpr std::uint32_t kPlayStatePointer = 0x005043D4U + 0x0CU;
-constexpr std::uint32_t kSaveContext = 0x00587958U;
-constexpr std::uint32_t kSaveLinkAge = kSaveContext + 0x04U;      // 0 adult, 1 child
-constexpr std::uint32_t kSaveDashEnabled = kSaveContext + 0x44U;  // s16 health: alive
+// 3.0 0x005D8BA8 inputs: the saved age and health.
+constexpr std::uint32_t kSaveLinkAge = 0x04U;      // 0 adult, 1 child
+constexpr std::uint32_t kSaveDashEnabled = 0x44U;  // s16 health: alive
 constexpr std::uint32_t kPlayStateMode = 0x100U;                  // 3 = gameplay
 constexpr std::uint32_t kPlayStateSubMode = 0x101U;               // 2 = running
 // GameState input[0].cur.button; bit 0 is A, so the query runs while A is held.
 constexpr std::uint32_t kPlayStateButtons = 0x14U;
 constexpr std::uint32_t kPlayStatePlayer = 0x20ACU;
-constexpr std::uint32_t kDashBlockedQuery = 0x0037577CU; // FUN_0037577c(play)
 constexpr std::uint32_t kPlayerRollAction = 0x284U;
-constexpr std::uint32_t kRollActionTable = 0x0014E9F0U * 4U; // indexed by +0x1B3
 constexpr std::uint32_t kPlayerStateFlags = 0x1710U;
 constexpr std::uint32_t kDashCancelFlags = 0x08A02000U;
 constexpr std::uint32_t kPlayerGroundFlags = 0x90U; // bit 0: on ground
@@ -57,7 +50,6 @@ constexpr std::uint32_t kArchiveAnimationTable = 0x50U;
 constexpr std::array<std::uint16_t, 13> kLegacyPatchedEntries{
     0x06CU, 0x06DU, 0x09AU, 0x09BU, 0x0C4U, 0x127U, 0x128U,
     0x16DU, 0x175U, 0x176U, 0x08AU, 0x08BU, 0x168U};
-constexpr std::uint32_t kDashIdleObject = 0x0051B2F4U;
 constexpr std::uint32_t kDashIdleWord = 0x60U;
 constexpr std::uint16_t kIdleWordNormal = 0x1B2U;
 constexpr std::uint16_t kIdleWordDash = 0x1C9U;
@@ -66,15 +58,6 @@ constexpr float kRunAdult = 1.425F, kRunChild = 1.35F, kRunHeavy = 1.25F, kRunAi
 constexpr float kRollNoAnimation = 1.425F, kRollChild = 1.0F, kRollAdult = 0.8F,
                 kRollHeavy = 0.685F;
 
-// Native continuations of the dash sites.
-constexpr std::uint32_t kTurnSpeedNear = 0x00251B80U;
-constexpr std::uint32_t kTurnSpeedFar = 0x00251B64U;
-constexpr std::uint32_t kMoveSpeedReturn = 0x00251D4CU;
-constexpr std::uint32_t kMoveSpeedCall = 0x0035FB14U; // Actor_UpdateVelocityXZGravity
-constexpr std::uint32_t kRollSpeedReturn = 0x002BE8BCU;
-constexpr std::uint32_t kRollSpeedCall = 0x002DD8B0U;
-// Navi's "in the hat" block: state 8, then the native hide call.
-constexpr std::uint32_t kNaviInHat = 0x00129680U;
 
 // 3.1 dash cross-fade (0x005D11A8, literals 0x005D14EC..0x005D151C).
 constexpr std::uint32_t kPlayStateFrames = 0x5BF4U;
@@ -87,11 +70,7 @@ constexpr std::uint32_t kPlayerFrameTable = 0x27CU;
 constexpr std::uint32_t kPlayerAnimationFlags = 0x2D5U;
 constexpr std::uint32_t kPlayerRunFrame = 0x2254U;
 constexpr std::uint32_t kBlendLimbLimit = 0x19U;
-constexpr std::uint32_t kDashFrameRateObject = 0x0051B2F4U; // (s16)+0x110 update rate
 constexpr std::uint32_t kDashFrameRate = 0x110U;
-constexpr std::uint32_t kAnimationContextAdd = 0x00324154U;   // AnimationContext_AddEntry
-constexpr std::uint32_t kAnimationDecodeFrame = 0x002BD9ECU;  // AnimationEntry_DecodeFrame
-constexpr std::uint32_t kAnimationInterpolate = 0x002C3814U;  // AnimationEntry_InitInterpAll
 constexpr float kBlendRateScale = 0.5F, kBlendStep = 1.0F / 6.0F, kBlendMinSpeed = 1.0e-4F,
                 kBlendMinRatio = 0.5F, kBlendMaxRatio = 2.0F, kBlendRunFrames = 1.0F / 29.0F;
 
@@ -108,9 +87,6 @@ constexpr std::uint32_t kPlayerYaw = 0x4AU;
 constexpr std::int16_t kActorEnArrow = 0x16;
 constexpr std::uint32_t kArrowPosition = 0x28U;
 constexpr std::uint32_t kArrowYaw = 0x36U;
-constexpr std::uint32_t kLineTest = 0x00369F9CU;  // BgCheck_EntityLineTest1
-constexpr std::uint32_t kZarGetCmab = 0x00372F0CU;
-constexpr std::uint32_t kMaterialAnimationInit = 0x00372D94U;
 constexpr std::uint32_t kReticleScratch = 0x220U;
 constexpr std::uint32_t kReticleHit = 0x2104U;
 constexpr std::uint32_t kReticleSize = 0x213CU;
@@ -122,10 +98,6 @@ constexpr std::uint32_t kReticleDot = 0x2218U;
 constexpr std::uint32_t kReticleDotState = 0x221CU;
 constexpr std::uint32_t kReticleDotScale = 0x2224U;
 constexpr std::uint32_t kReticleDotAnimation = 0x29U;
-// FUN_0047b144 0x0047B814..0x0047B8B8, then `bl 0x003721E0`.
-constexpr std::uint32_t kReticleScaleGlobal = 0x0050C8E8U;
-constexpr std::uint32_t kReticleScaleCall = 0x003721E0U;
-constexpr std::uint32_t kReticleScaleReturn = 0x0047B8BCU;
 
 // Sorted: the dispatcher's hook lists keep their order with binary_search.
 constexpr std::array<std::uint32_t, 11> kHookPcs{
@@ -168,34 +140,33 @@ std::span<const std::uint32_t> TopScreenGameplayRuntime::HookPcs() noexcept {
   return kHookPcs;
 }
 
+std::vector<std::uint32_t> TopScreenGameplayRuntime::HookPcs(const TopScreenGameplayCode &code) {
+  std::vector<std::uint32_t> pcs;
+  for (const std::uint32_t pc :
+       {code.QuickPutAwayDelay, code.LandingRollSite, code.LandingRollWebSite, code.DashStateEntry,
+        code.DashNaviSite, code.DashTurnSpeedSite, code.DashMoveSpeedSite, code.DashRollSpeedSite,
+        code.LinkCsabQuery, code.ReticleEntry, code.ReticleScaleBlock})
+    if (pc != 0U) pcs.push_back(pc);
+  std::sort(pcs.begin(), pcs.end());
+  return pcs;
+}
+
 bool TopScreenGameplayRuntime::ShouldObserve(std::uint32_t pc) const noexcept {
-  switch (pc) {
-  case kTopScreenQuickPutAwayDelay:
-    return mConfig.QuickPutAway;
-  case kTopScreenLandingRollSite:
-    return mConfig.LandingRollFix || mLandingPending;
-  case kTopScreenLandingRollWebSite:
-    return mConfig.LandingRollFix;
-  case kTopScreenDashStateEntry:
-    return mConfig.RollDash || mRestorePending ||
-           mDashQueryPending || mIdleShifted;
-  case kTopScreenDashTurnSpeedSite:
-  case kTopScreenDashMoveSpeedSite:
+  if (pc == 0U) return false;
+  if (pc == mCode.QuickPutAwayDelay) return mConfig.QuickPutAway;
+  if (pc == mCode.LandingRollSite) return mConfig.LandingRollFix || mLandingPending;
+  if (pc == mCode.LandingRollWebSite) return mConfig.LandingRollFix;
+  if (pc == mCode.DashStateEntry)
+    return mConfig.RollDash || mRestorePending || mDashQueryPending || mIdleShifted;
+  if (pc == mCode.DashTurnSpeedSite || pc == mCode.DashMoveSpeedSite)
     return mConfig.RollDash && mRunScale != 1.0F;
-  case kTopScreenDashRollSpeedSite:
-    // The cross-fade watches every call to see the dash answer switch.
-    return mConfig.RollDash || mRollStep != RollStep::None;
-  case kTopScreenDashRunSite:
-    return mConfig.RollDash && mInRoll;
-  case kTopScreenLinkCsabQuery:
-    return mAnswerDash;
-  case kTopScreenReticleEntry:
-    return mConfig.AimingReticle || mReticleStep != ReticleStep::None;
-  case kTopScreenReticleScaleBlock:
-    return mConfig.AimingReticle && mReticleScale != 1.0F;
-  default:
-    return false;
-  }
+  // The cross-fade watches every call to see the dash answer switch.
+  if (pc == mCode.DashRollSpeedSite) return mConfig.RollDash || mRollStep != RollStep::None;
+  if (pc == mCode.DashNaviSite) return mConfig.RollDash && mInRoll;
+  if (pc == mCode.LinkCsabQuery) return mAnswerDash;
+  if (pc == mCode.ReticleEntry) return mConfig.AimingReticle || mReticleStep != ReticleStep::None;
+  if (pc == mCode.ReticleScaleBlock) return mConfig.AimingReticle && mReticleScale != 1.0F;
+  return false;
 }
 
 void TopScreenGameplayRuntime::Reset() noexcept {
@@ -239,34 +210,20 @@ bool TopScreenGameplayRuntime::Execute(std::uint32_t pc, oot3d::recomp::a32::Gue
                                        std::uint32_t *blocksConsumed) {
   // Developer candidate dispatch reaches every hook; disabled ones stay native.
   if (!ShouldObserve(pc)) return false;
-  switch (pc) {
-  case kTopScreenQuickPutAwayDelay:
-    if (!mConfig.QuickPutAway) return false;
+  if (pc == mCode.QuickPutAwayDelay) {
     state.r[0] = 1U;
     ++mQuickPutAways;
-    Branch(state, pc, kTopScreenQuickPutAwayContinue, result, blocksConsumed);
+    Branch(state, pc, mCode.QuickPutAwayContinue, result, blocksConsumed);
     return true;
-  case kTopScreenLandingRollSite:
-    return LandingRoll(state, result, blocksConsumed);
-  case kTopScreenLandingRollWebSite:
-    return LandingRollWeb(state, result, blocksConsumed);
-  case kTopScreenDashStateEntry:
-    return DashStateEntry(state, result, blocksConsumed);
-  case kTopScreenDashRollSpeedSite:
-    return DashRollSite(state, result, blocksConsumed);
-  case kTopScreenDashTurnSpeedSite:
-  case kTopScreenDashMoveSpeedSite:
-  case kTopScreenDashRunSite:
-    return DashSpeedSite(pc, state, result, blocksConsumed);
-  case kTopScreenLinkCsabQuery:
-    return LinkCsabQuery(state, result, blocksConsumed);
-  case kTopScreenReticleEntry:
-    return ReticleEntry(state, result, blocksConsumed);
-  case kTopScreenReticleScaleBlock:
-    return ReticleScaleBlock(state, result, blocksConsumed);
-  default:
-    return false;
   }
+  if (pc == mCode.LandingRollSite) return LandingRoll(state, result, blocksConsumed);
+  if (pc == mCode.LandingRollWebSite) return LandingRollWeb(state, result, blocksConsumed);
+  if (pc == mCode.DashStateEntry) return DashStateEntry(state, result, blocksConsumed);
+  if (pc == mCode.DashRollSpeedSite) return DashRollSite(state, result, blocksConsumed);
+  if (pc == mCode.LinkCsabQuery) return LinkCsabQuery(state, result, blocksConsumed);
+  if (pc == mCode.ReticleEntry) return ReticleEntry(state, result, blocksConsumed);
+  if (pc == mCode.ReticleScaleBlock) return ReticleScaleBlock(state, result, blocksConsumed);
+  return DashSpeedSite(pc, state, result, blocksConsumed);
 }
 
 bool TopScreenGameplayRuntime::LandingRoll(oot3d::recomp::a32::GuestState &state,
@@ -279,34 +236,33 @@ bool TopScreenGameplayRuntime::LandingRoll(oot3d::recomp::a32::GuestState &state
     mLandingPending = false;
     ++mLandingRollReturns;
     state.r[0] = 0xFFFFFFFFU;
-    if (!mMemory.Write16(state.r[6] + kLandingTimer, 0xFFFFU))
+    if (!mMemory.Write16(state.r[mCode.LandingTimerRegister] + kLandingTimer, 0xFFFFU))
       throw std::runtime_error("TopScreen landing roll cannot end the landing");
-    Branch(state, kTopScreenLandingRollSite, kTopScreenLandingRollContinue, result,
-           blocksConsumed);
+    Branch(state, mCode.LandingRollSite, mCode.LandingRollContinue, result, blocksConsumed);
     return true;
   }
   if (!mConfig.LandingRollFix) return false;
-  // 0x005F48FC..0x005F4924: the age's landing animation from the table at
-  // r11 + 0x198 ends the animation the caller's frame holds at sp + 0x30.
+  // 0x005F48FC..0x005F4924: the age's roll from the table (EUR r11 + 0x198)
+  // takes the place of the fall's animation.
   std::uint8_t age = 0U;
-  std::uint32_t animation = 0U, endAnimation = 0U;
+  std::uint32_t play = state.r[mCode.LandingPlayRegister], animation = 0U;
   if (!mMemory.Read8(state.r[4] + kPlayerAnimationAge, &age) ||
-      !mMemory.Read32(state.r[13] + kLandingAnimationStack, &animation) ||
-      !mMemory.Read32(state.r[11] + age * 4U + kLandingAnimationTable, &endAnimation))
+      (mCode.LandingPlayRegister == 0U && !mMemory.Read32(state.r[13] + kLandingPlayStack, &play)) ||
+      !mMemory.Read32(mCode.LandingRollTable + age * 4U, &animation))
     throw std::runtime_error("TopScreen landing roll cannot read the landing animation");
   mLandingCaller = state;
   mLandingPending = true;
   state.r[0] = state.r[4] + kPlayerSkeleton;
-  state.r[1] = animation;
-  state.r[2] = endAnimation;
+  state.r[1] = play;
+  state.r[2] = animation;
   state.r[3] = 2U;
   state.vfp[0] = Bits(1.0F);
   state.vfp[1] = 0U;
   state.vfp[2] = 0U;
   state.vfp[3] = Bits(8.0F);
-  state.r[14] = kTopScreenLandingRollSite;
+  state.r[14] = mCode.LandingRollSite;
   ++mLandingRolls;
-  Branch(state, kTopScreenLandingRollSite, kAnimationChange, result, blocksConsumed);
+  Branch(state, mCode.LandingRollSite, mCode.AnimationChange, result, blocksConsumed);
   return true;
 }
 
@@ -326,15 +282,15 @@ bool TopScreenGameplayRuntime::LandingRollWeb(oot3d::recomp::a32::GuestState &st
       !mMemory.Read8(player + kPlayerAnimationAge, &age))
     throw std::runtime_error("TopScreen landing roll cannot read the floor web");
   if (linkAbove != 1U || (ground & 1U) != 0U ||
-      action != Read32(kLandingRollActionTable + age * 4U))
+      action != Read32(mCode.LandingRollTable + age * 4U))
     return false;
   // The native block's registers and flags at its landing continuation.
   state.r[0] = player;
   state.r[1] = action;
+  if (mCode.LandingWebCopyRegister != 0U) state.r[mCode.LandingWebCopyRegister] = state.r[4];
   state.cpsr = (state.cpsr & 0x0FFFFFFFU) | SubtractFlags(action, kWebLandingActionHeavy);
   ++mLandingRollWebBreaks;
-  Branch(state, kTopScreenLandingRollWebSite, kTopScreenLandingRollWebBreak, result,
-         blocksConsumed);
+  Branch(state, mCode.LandingRollWebSite, mCode.LandingRollWebBreak, result, blocksConsumed);
   return true;
 }
 
@@ -351,7 +307,7 @@ bool TopScreenGameplayRuntime::DashStateEntry(oot3d::recomp::a32::GuestState &st
     return false;
   }
   // 0x005D9420..0x005D947C: the cheap preconditions before the native query.
-  const std::uint32_t play = Read32(kPlayStatePointer);
+  const std::uint32_t play = Read32(mCode.PlayStatePointer);
   // TRIAEVUM_DASH_TRACE=1: per Player_Update, the dash state, Link's
   // position, linear speed (+0x6C), action (+0x284) and the Navi flag
   // (+0x1714 bit 20).
@@ -377,7 +333,7 @@ bool TopScreenGameplayRuntime::DashStateEntry(oot3d::recomp::a32::GuestState &st
     eligible = mMemory.Read8(play + kPlayStateMode, &mode) && mode == 3U &&
                mMemory.Read8(play + kPlayStateSubMode, &subMode) && subMode == 2U &&
                Read32(play + kPlayStatePlayer) != 0U &&
-               mMemory.Read16(kSaveDashEnabled, &dashEnabled) && dashEnabled != 0U &&
+               mMemory.Read16(mCode.SaveContext + kSaveDashEnabled, &dashEnabled) && dashEnabled != 0U &&
                (Read32(play + kPlayStateButtons) & 1U) != 0U;
   }
   if (!eligible) {
@@ -387,8 +343,8 @@ bool TopScreenGameplayRuntime::DashStateEntry(oot3d::recomp::a32::GuestState &st
   mDashCaller = state;
   mDashQueryPending = true;
   state.r[0] = play;
-  state.r[14] = kTopScreenDashStateEntry;
-  Branch(state, kTopScreenDashStateEntry, kDashBlockedQuery, result, blocksConsumed);
+  state.r[14] = mCode.DashStateEntry;
+  Branch(state, mCode.DashStateEntry, mCode.DashBlockedQuery, result, blocksConsumed);
   return true;
 }
 
@@ -398,7 +354,7 @@ void TopScreenGameplayRuntime::UpdateDashState(bool eligible) {
   mRollScale = 1.0F;
   bool dash = false;
   std::uint32_t archive = 0U, age = 0U;
-  const std::uint32_t play = Read32(kPlayStatePointer);
+  const std::uint32_t play = Read32(mCode.PlayStatePointer);
   std::uint32_t player = 0U;
   std::uint8_t mode = 0;
   if (play != 0U && mMemory.Read8(play + kPlayStateMode, &mode) && mode == 3U)
@@ -411,7 +367,7 @@ void TopScreenGameplayRuntime::UpdateDashState(bool eligible) {
         Read32(Read32(archive + kArchiveGroupTable) + group * 0x10U) != kLinkArchiveAnimations)
       archive = 0U;
     else
-      age = Read32(kSaveLinkAge) != 0U ? 1U : 0U;
+      age = Read32(mCode.SaveContext + kSaveLinkAge) != 0U ? 1U : 0U;
   }
 
   if (!eligible) {
@@ -421,14 +377,14 @@ void TopScreenGameplayRuntime::UpdateDashState(bool eligible) {
     if (!mMemory.Read8(player + kPlayerAnimationAge, &animationAge))
       throw std::runtime_error("TopScreen roll dash cannot read the player");
     const bool rolling = animationAge < 6U && Read32(player + kPlayerRollAction) ==
-                                                  Read32(kRollActionTable + animationAge * 4U);
+                                                  Read32(mCode.RollActionTable + animationAge * 4U);
     if (rolling) mInRoll = true;
     if (mInRoll && (Read32(player + kPlayerStateFlags) & kDashCancelFlags) != 0U) {
       mInRoll = false;
     } else if (mInRoll) {
       std::uint8_t heavy = 0;
       mMemory.Read8(player + kPlayerHeavy, &heavy);
-      const bool child = Read32(kSaveLinkAge) != 0U;
+      const bool child = Read32(mCode.SaveContext + kSaveLinkAge) != 0U;
       dash = archive != 0U && mRegionReady && mLinkExt.has_value();
       mRollScale = !dash ? kRollNoAnimation : child ? kRollChild
                                             : heavy == 1U ? kRollHeavy
@@ -454,7 +410,7 @@ void TopScreenGameplayRuntime::UpdateDashState(bool eligible) {
   if (mInRoll) ++mDashFrames;
 
   // 0x005D95A0..0x005D95C0: the dash swaps the idle word while it lasts.
-  const std::uint32_t idleObject = Read32(kDashIdleObject);
+  const std::uint32_t idleObject = Read32(mCode.DashIdleObject);
   if (idleObject != 0U) {
     std::uint16_t word = 0;
     mMemory.Read16(idleObject + kDashIdleWord, &word);
@@ -567,9 +523,9 @@ bool TopScreenGameplayRuntime::LinkCsabQuery(oot3d::recomp::a32::GuestState &sta
     return false;
   const std::uint32_t slot = TopScreenLinkExtImage::SlotAddress(kTopScreenLinkExtBase, mLinkAge, i);
   state.r[0] = slot;
-  state.r[3] = slot;
+  state.r[mCode.CsabAnswerRegister] = slot;
   ++mLinkExtAnswers;
-  Branch(state, kTopScreenLinkCsabQuery, state.r[14], result, blocksConsumed);
+  Branch(state, mCode.LinkCsabQuery, state.r[14], result, blocksConsumed);
   return true;
 }
 
@@ -578,20 +534,20 @@ bool TopScreenGameplayRuntime::DashSpeedSite(std::uint32_t pc,
                                              oot3d::recomp::a32::ExecutionResult *result,
                                              std::uint32_t *blocksConsumed) {
   if (!mConfig.RollDash) return false;
-  switch (pc) {
-  case kTopScreenDashTurnSpeedSite: {
+  if (pc == mCode.DashTurnSpeedSite) {
     if (mRunScale == 1.0F) return false;
     // ldrsh r9, [r7, #0x20]; ldrh r0, [r4, #0x36]; vldr s23, [r6, #0x21C]
     // (x run scale); sub; sxth; abs; cmp r0, #0x6000; ble 0x00251B80.
     std::uint16_t target = 0, facing = 0;
-    if (!mMemory.Read16(state.r[7] + 0x20U, &target) ||
+    if (!mMemory.Read16(state.r[mCode.MoveTargetRegister] + 0x20U, &target) ||
         !mMemory.Read16(state.r[4] + 0x36U, &facing))
       throw std::runtime_error("TopScreen roll dash cannot read the turn");
-    state.r[9] = static_cast<std::uint32_t>(static_cast<std::int32_t>(
+    const std::uint32_t yaw = static_cast<std::uint32_t>(static_cast<std::int32_t>(
         std::bit_cast<std::int16_t>(target)));
-    state.vfp[23] = Bits(Float(Read32(state.r[6] + 0x21CU)) * mRunScale);
+    state.r[mCode.MoveYawRegister] = yaw;
+    state.vfp[mCode.MoveSpeedVfp] = Bits(Float(Read32(state.r[mCode.MoveInputRegister] + 0x21CU)) * mRunScale);
     std::int32_t delta = static_cast<std::int16_t>(
-        static_cast<std::uint16_t>(static_cast<std::uint32_t>(facing) - state.r[9]));
+        static_cast<std::uint16_t>(static_cast<std::uint32_t>(facing) - yaw));
     if (delta < 0) delta = -delta;
     state.r[0] = static_cast<std::uint32_t>(delta);
     const std::uint32_t difference = state.r[0] - 0x6000U;
@@ -601,38 +557,36 @@ bool TopScreenGameplayRuntime::DashSpeedSite(std::uint32_t pc,
     if (state.r[0] >= 0x6000U) flags |= 0x20000000U;
     state.cpsr = (state.cpsr & 0x0FFFFFFFU) | flags;
     ++mDashSpeedApplications;
-    Branch(state, pc, delta <= 0x6000 ? kTurnSpeedNear : kTurnSpeedFar, result,
+    Branch(state, pc, delta <= 0x6000 ? mCode.TurnSpeedNear : mCode.TurnSpeedFar, result,
            blocksConsumed);
     return true;
   }
-  case kTopScreenDashMoveSpeedSite: {
+  if (pc == mCode.DashMoveSpeedSite) {
     if (mRunScale == 1.0F) return false;
     // vldr s0, [r6, #0x21C] (x run scale); vstr s0, [r4, #0x6C];
     // ldrh r0, [r7, #0x20]; strh r0, [r4, #0x36]; mov r0, r4; bl 0x0035FB14.
-    const float speed = Float(Read32(state.r[6] + 0x21CU)) * mRunScale;
+    const float speed = Float(Read32(state.r[mCode.MoveInputRegister] + 0x21CU)) * mRunScale;
     std::uint16_t target = 0;
     if (!mMemory.Write32(state.r[4] + 0x6CU, Bits(speed)) ||
-        !mMemory.Read16(state.r[7] + 0x20U, &target) ||
+        !mMemory.Read16(state.r[mCode.MoveTargetRegister] + 0x20U, &target) ||
         !mMemory.Write16(state.r[4] + 0x36U, target))
       throw std::runtime_error("TopScreen roll dash cannot move the player");
     state.vfp[0] = Bits(speed);
     state.r[0] = state.r[4];
-    state.r[14] = kMoveSpeedReturn;
+    state.r[14] = mCode.MoveSpeedReturn;
     ++mDashSpeedApplications;
-    Branch(state, pc, kMoveSpeedCall, result, blocksConsumed);
+    Branch(state, pc, mCode.MoveSpeedCall, result, blocksConsumed);
     return true;
   }
-  case kTopScreenDashRunSite: {
+  if (pc == mCode.DashNaviSite) {
     // Navi's reach timer expired while Link dashes: into the hat (as 3.0
     // and 3.1 do) instead of the native give-up that leaves her out.
     if (!mInRoll) return false;
     ++mDashNaviHides;
-    Branch(state, pc, kNaviInHat, result, blocksConsumed);
+    Branch(state, pc, mCode.NaviInHat, result, blocksConsumed);
     return true;
   }
-  default:
-    return false;
-  }
+  return false;
 }
 
 bool TopScreenGameplayRuntime::DashRollSite(oot3d::recomp::a32::GuestState &state,
@@ -693,7 +647,7 @@ bool TopScreenGameplayRuntime::DashRollSite(oot3d::recomp::a32::GuestState &stat
     if (mBlendWeight > 0.0F) {
       // 0x005D1318..0x005D1458: one sixth per update at 30 Hz.
       float rate = 1.0F;
-      if (const std::uint32_t object = Read32(kDashFrameRateObject); object != 0U) {
+      if (const std::uint32_t object = Read32(mCode.DashIdleObject); object != 0U) {
         std::uint16_t updateRate = 0U;
         if (!mMemory.Read16(object + kDashFrameRate, &updateRate))
           throw std::runtime_error("TopScreen roll dash cannot read the update rate");
@@ -716,9 +670,9 @@ bool TopScreenGameplayRuntime::DashRollSite(oot3d::recomp::a32::GuestState &stat
   state.r[1] = play;
   state.vfp[0] = Bits(speed);
   // While fading, the animation call returns here to fade the pose.
-  state.r[14] = fade ? kTopScreenDashRollSpeedSite : kRollSpeedReturn;
+  state.r[14] = fade ? mCode.DashRollSpeedSite : mCode.RollSpeedReturn;
   mRollStep = fade ? RollStep::Animate : RollStep::None;
-  Branch(state, kTopScreenDashRollSpeedSite, kRollSpeedCall, result, blocksConsumed);
+  Branch(state, mCode.DashRollSpeedSite, mCode.RollSpeedCall, result, blocksConsumed);
   return true;
 }
 
@@ -734,7 +688,7 @@ bool TopScreenGameplayRuntime::DashRollStep(oot3d::recomp::a32::GuestState &stat
   const auto call = [&](RollStep next, std::uint32_t target, std::uint32_t returnPc) {
     mRollStep = next;
     state.r[14] = returnPc;
-    Branch(state, kTopScreenDashRollSpeedSite, target, result, blocksConsumed);
+    Branch(state, mCode.DashRollSpeedSite, target, result, blocksConsumed);
     return true;
   };
   std::uint8_t limbs = 0U;
@@ -749,12 +703,12 @@ bool TopScreenGameplayRuntime::DashRollStep(oot3d::recomp::a32::GuestState &stat
         !EnsureDashBlendRegion()) {
       mBlendWeight = 0.0F;
       mRollStep = RollStep::None;
-      Branch(state, kTopScreenDashRollSpeedSite, kRollSpeedReturn, result, blocksConsumed);
+      Branch(state, mCode.DashRollSpeedSite, mCode.RollSpeedReturn, result, blocksConsumed);
       return true;
     }
     state.r[0] = play + kPlayStateAnimationContext;
     state.r[1] = player + kPlayerSkeleton;
-    return call(RollStep::DecodeEntry, kAnimationContextAdd, kTopScreenDashRollSpeedSite);
+    return call(RollStep::DecodeEntry, mCode.AnimationContextAdd, mCode.DashRollSpeedSite);
   case RollStep::DecodeEntry: {
     // 0x005D145C..0x005D14B8: the faded-from animation's frame at the run's
     // position, decoded into the buffer.
@@ -776,13 +730,13 @@ bool TopScreenGameplayRuntime::DashRollStep(oot3d::recomp::a32::GuestState &stat
     state.r[2] = mRollSource;
     state.r[3] = limbs;
     state.vfp[0] = Bits(frame);
-    return call(RollStep::Decode, kAnimationDecodeFrame, kTopScreenDashRollSpeedSite);
+    return call(RollStep::Decode, mCode.AnimationDecodeFrame, mCode.DashRollSpeedSite);
   }
   case RollStep::Decode:
     state.r[13] = caller.r[13];
     state.r[0] = play + kPlayStateAnimationContext;
     state.r[1] = player + kPlayerSkeleton;
-    return call(RollStep::InterpEntry, kAnimationContextAdd, kTopScreenDashRollSpeedSite);
+    return call(RollStep::InterpEntry, mCode.AnimationContextAdd, mCode.DashRollSpeedSite);
   case RollStep::InterpEntry:
     // 0x005D14CC..0x005D14E8: blend Link's joints toward it by the weight;
     // the call returns to the native continuation.
@@ -791,7 +745,7 @@ bool TopScreenGameplayRuntime::DashRollStep(oot3d::recomp::a32::GuestState &stat
     state.r[3] = kTopScreenDashBlendBase;
     state.vfp[0] = Bits(mBlendWeight);
     ++mDashBlendPoses;
-    return call(RollStep::None, kAnimationInterpolate, kRollSpeedReturn);
+    return call(RollStep::None, mCode.AnimationInterpolate, mCode.RollSpeedReturn);
   case RollStep::None:
     break;
   }
@@ -816,7 +770,7 @@ bool TopScreenGameplayRuntime::EnsureDashBlendRegion() {
 bool TopScreenGameplayRuntime::ReticleEntry(oot3d::recomp::a32::GuestState &state,
                                             oot3d::recomp::a32::ExecutionResult *result,
                                             std::uint32_t *blocksConsumed) {
-  const std::uint32_t play = Read32(kPlayStatePointer);
+  const std::uint32_t play = Read32(mCode.PlayStatePointer);
   switch (mReticleStep) {
   case ReticleStep::LineTest: {
     // BgCheck_EntityLineTest1 returned; FUN_0047b144 then runs natively.
@@ -858,8 +812,8 @@ bool TopScreenGameplayRuntime::ReticleEntry(oot3d::recomp::a32::GuestState &stat
     mReticleStep = ReticleStep::DotAnimation;
     state.r[0] = dot;
     state.r[1] = kReticleDotAnimation;
-    state.r[14] = kTopScreenReticleEntry;
-    Branch(state, kTopScreenReticleEntry, kZarGetCmab, result, blocksConsumed);
+    state.r[14] = mCode.ReticleEntry;
+    Branch(state, mCode.ReticleEntry, mCode.ZarGetCmab, result, blocksConsumed);
     return true;
   }
   case ReticleStep::DotAnimation: {
@@ -935,17 +889,17 @@ bool TopScreenGameplayRuntime::ReticleEntry(oot3d::recomp::a32::GuestState &stat
     throw std::runtime_error("TopScreen aiming reticle has no caller stack");
   const std::int32_t pitch = static_cast<std::int16_t>(
       static_cast<std::uint16_t>(static_cast<std::int16_t>(playerPitch) - 0x82));
-  const float horizontal = NativeTrigonometry(mMemory, pitch, true);
+  const float horizontal = NativeTrigonometry(mMemory, pitch, true, mCode.SineTable);
   for (std::uint32_t axis = 0; axis < 3U; ++axis)
     mReticleOrigin[axis] = Float(Read32(arrow + kArrowPosition + axis * 4U));
   constexpr float kReach = 6000.0F;
   std::array<float, 3> end{};
-  float along = NativeTrigonometry(mMemory, yaw, false) * horizontal;
+  float along = NativeTrigonometry(mMemory, yaw, false, mCode.SineTable) * horizontal;
   float offset = along * kReach;
   end[0] = mReticleOrigin[0] + offset;
-  offset = NativeTrigonometry(mMemory, pitch, false) * kReach;
+  offset = NativeTrigonometry(mMemory, pitch, false, mCode.SineTable) * kReach;
   end[1] = mReticleOrigin[1] - offset;
-  along = NativeTrigonometry(mMemory, yaw, true) * horizontal;
+  along = NativeTrigonometry(mMemory, yaw, true, mCode.SineTable) * horizontal;
   offset = along * kReach;
   end[2] = mReticleOrigin[2] + offset;
   const std::array<std::uint32_t, 6> arguments{frame + 0x44U, 1U, 1U, 1U, 0U, frame + 0x48U};
@@ -963,8 +917,8 @@ bool TopScreenGameplayRuntime::ReticleEntry(oot3d::recomp::a32::GuestState &stat
   state.r[2] = frame + 0x108U;
   state.r[3] = frame + 0x188U;
   state.r[13] = frame;
-  state.r[14] = kTopScreenReticleEntry;
-  Branch(state, kTopScreenReticleEntry, kLineTest, result, blocksConsumed);
+  state.r[14] = mCode.ReticleEntry;
+  Branch(state, mCode.ReticleEntry, mCode.LineTest, result, blocksConsumed);
   return true;
 }
 
@@ -972,7 +926,7 @@ bool TopScreenGameplayRuntime::ReticleNextMaterial(oot3d::recomp::a32::GuestStat
                                                    oot3d::recomp::a32::ExecutionResult *result,
                                                    std::uint32_t *blocksConsumed) {
   // 0x005D97A8..0x005D97E8: attach the animation to both slot sets.
-  const std::uint32_t play = Read32(kPlayStatePointer);
+  const std::uint32_t play = Read32(mCode.PlayStatePointer);
   while (mReticleMaterial < 24U) {
     const std::uint32_t index = mReticleMaterial++;
     const std::uint32_t slot =
@@ -983,8 +937,8 @@ bool TopScreenGameplayRuntime::ReticleNextMaterial(oot3d::recomp::a32::GuestStat
     mReticleStep = ReticleStep::DotMaterial;
     state.r[0] = Read32(material + 0xCU);
     state.r[1] = mReticleDot;
-    state.r[14] = kTopScreenReticleEntry;
-    Branch(state, kTopScreenReticleEntry, kMaterialAnimationInit, result, blocksConsumed);
+    state.r[14] = mCode.ReticleEntry;
+    Branch(state, mCode.ReticleEntry, mCode.MaterialAnimationInit, result, blocksConsumed);
     return true;
   }
   mMemory.Write8(play + kReticleDotFlag, 2U);
@@ -1007,33 +961,36 @@ bool TopScreenGameplayRuntime::ReticleScaleBlock(oot3d::recomp::a32::GuestState 
   if (!mConfig.AimingReticle || mReticleScale == 1.0F) return false;
   // FUN_0047b144 0x0047B814..0x0047B8B8 with 3.0's `x 0x0060D2BC` after
   // 0x0047B83C; the block's call to 0x003721E0 returns to a block start.
-  float s0 = Float(Read32(state.r[6] + 0x12CU)) * Float(Read32(state.r[4] + 0x50U));
-  state.r[7] = state.r[6] + state.r[5] * 4U;
-  state.r[1] = state.r[13] + 0x90U;
+  const std::uint32_t reticle = state.r[mCode.ReticleRegister];
+  const std::uint32_t scale = state.r[mCode.ReticleScaleRegister];
+  const std::uint32_t matrix = state.r[13] + mCode.ReticleMatrixStack;
+  float s0 = Float(Read32(reticle + 0x12CU)) * Float(Read32(scale + 0x50U));
+  state.r[7] = reticle + state.r[mCode.ReticleIndexRegister] * 4U;
+  state.r[1] = matrix;
   state.r[0] = Bits(s0);
   const std::uint32_t flags = SubtractFlags(state.r[0], 0x3F800000U);
   state.cpsr = (state.cpsr & 0x0FFFFFFFU) | flags;
   const bool negative = (flags & 0x80000000U) != 0U, overflow = (flags & 0x10000000U) != 0U;
-  if (negative != overflow) s0 = Float(state.vfp[20]);
-  float s1 = Float(Read32(kReticleScaleGlobal + 0x38U));
+  if (negative != overflow) s0 = Float(state.vfp[mCode.ReticleMinimumVfp]);
+  float s1 = Float(Read32((mCode.ReticleScaleGlobal != 0U ? mCode.ReticleScaleGlobal : scale) + 0x38U));
   s0 = s1 * s0;
   s0 = s0 * mReticleScale;
-  for (const std::uint32_t offset : {0x90U, 0xA0U, 0xB0U, 0x94U, 0xA4U, 0xB4U, 0x98U, 0xA8U}) {
-    s1 = Float(Read32(state.r[13] + offset));
+  for (const std::uint32_t offset : {0x00U, 0x10U, 0x20U, 0x04U, 0x14U, 0x24U, 0x08U, 0x18U}) {
+    s1 = Float(Read32(matrix + offset));
     const float scaled = s1 * s0;
-    mMemory.Write32(state.r[13] + offset, Bits(scaled));
+    mMemory.Write32(matrix + offset, Bits(scaled));
     s1 = scaled;
   }
-  s1 = Float(Read32(state.r[13] + 0xB8U));
+  s1 = Float(Read32(matrix + 0x28U));
   s0 = s1 * s0;
-  mMemory.Write32(state.r[13] + 0xB8U, Bits(s0));
+  mMemory.Write32(matrix + 0x28U, Bits(s0));
   state.vfp[0] = Bits(s0);
   state.vfp[1] = Bits(s1);
   const std::uint32_t model = Read32(state.r[7] + 0xB4U);
   mMemory.Write8(model + 0xACU, static_cast<std::uint8_t>(state.r[10]));
   state.r[0] = Read32(state.r[7] + 0xB4U);
-  state.r[14] = kReticleScaleReturn;
-  Branch(state, kTopScreenReticleScaleBlock, kReticleScaleCall, result, blocksConsumed);
+  state.r[14] = mCode.ReticleScaleReturn;
+  Branch(state, mCode.ReticleScaleBlock, mCode.ReticleScaleCall, result, blocksConsumed);
   return true;
 }
 

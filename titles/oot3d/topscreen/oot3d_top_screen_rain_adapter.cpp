@@ -10,29 +10,13 @@ namespace {
 using GuestState = oot3d::recomp::a32::GuestState;
 using ExecutionResult = oot3d::recomp::a32::ExecutionResult;
 
-// Gameplay_Draw: 0x002E2CC0 is the whole block that sets up and calls the
-// native weather draw at 0x002E2CCC; 0x002E2CD0 is its return.
-constexpr std::uint32_t kWeatherBlock = 0x002E2CC0U;
-constexpr std::uint32_t kWeatherReturn = kTopScreenRainWeatherReturn;
-constexpr std::uint32_t kWeatherDraw = 0x00463544U;
-// Native model-instance enqueue, called from the streak and splash loops.
-constexpr std::uint32_t kEnqueue = 0x00371F1CU;
-constexpr std::uint32_t kStreakReturn = 0x004638C8U;
-constexpr std::uint32_t kSplashReturn = 0x00463CB4U;
-// Splash-loop precondition block 0x00463ADC..0x00463AEC (player Y < eye Y).
-constexpr std::uint32_t kSplashGate = 0x00463ADCU;
-constexpr std::uint32_t kSplashLoop = 0x00463AF0U;
-constexpr std::uint32_t kSplashSkip = 0x00463CDCU;
-constexpr std::uint32_t kFloorQuery = 0x00358410U;
-constexpr std::uint32_t kWaterQuery = 0x0035E8A0U;
-
-constexpr std::uint32_t kAgeWord = 0x00587958U + 4U;
+constexpr TopScreenRainCode kEur;
 constexpr std::uint32_t kScratchSize = 0x40U;
 
-constexpr std::array kHooks{kWeatherBlock, kWeatherReturn, kEnqueue, kSplashGate};
-constexpr std::array kResumes{kWeatherBlock, kWeatherReturn, kEnqueue,      kStreakReturn,
-                              kSplashReturn, kSplashLoop,    kSplashSkip};
-constexpr std::array kCalls{kFloorQuery, kWaterQuery, kWeatherDraw};
+constexpr std::array kHooks{kEur.WeatherBlock, kEur.WeatherReturn, kEur.Enqueue, kEur.SplashGate};
+constexpr std::array kResumes{kEur.WeatherBlock, kEur.WeatherReturn, kEur.Enqueue, kEur.StreakReturn,
+                              kEur.SplashReturn, kEur.SplashLoop,    kEur.SplashSkip};
+constexpr std::array kCalls{kEur.FloorQuery, kEur.WaterQuery, kEur.WeatherDraw};
 
 std::uint32_t Add(std::uint32_t address, std::uint32_t offset) {
   if (address > UINT32_MAX - offset) throw std::runtime_error("rain guest address overflow");
@@ -81,22 +65,21 @@ std::span<const std::uint32_t> TopScreenRainAdapter::HookPcs() noexcept { return
 std::span<const std::uint32_t> TopScreenRainAdapter::ResumePcs() noexcept { return kResumes; }
 std::span<const std::uint32_t> TopScreenRainAdapter::NativeCallPcs() noexcept { return kCalls; }
 
+std::vector<std::uint32_t> TopScreenRainAdapter::HookPcs(const TopScreenRainCode &code) {
+  return {code.WeatherBlock, code.WeatherReturn, code.Enqueue, code.SplashGate};
+}
+
 bool TopScreenRainAdapter::ShouldObserve(std::uint32_t pc) const noexcept {
-  switch (pc) {
-  case kWeatherBlock:
+  if (pc == mCode.WeatherBlock)
     return mPhase == Phase::Floor || mPhase == Phase::Water ||
         (mPhase == Phase::Idle &&
          (mPendingConfig.Enabled || mPendingConfig.DensityPercent != 100U));
-  case kWeatherReturn:
-    return mPhase == Phase::Weather;
-  case kEnqueue:
-    // Count-only densities (25..100%) leave every transform unchanged.
+  if (pc == mCode.WeatherReturn) return mPhase == Phase::Weather;
+  // Count-only densities (25..100%) leave every transform unchanged.
+  if (pc == mCode.Enqueue)
     return mPhase == Phase::Weather && (mPolicy.SurfaceAware || mPolicy.HorizontalScale > 1.0F);
-  case kSplashGate:
-    return mPhase == Phase::Weather && mPolicy.SurfaceAware;
-  default:
-    return false;
-  }
+  if (pc == mCode.SplashGate) return mPhase == Phase::Weather && mPolicy.SurfaceAware;
+  return false;
 }
 
 std::uint8_t TopScreenRainAdapter::Read8(std::uint32_t address) const {
@@ -153,29 +136,24 @@ TopScreenRainInput TopScreenRainAdapter::ReadInput(std::uint32_t play) const {
     input.Wind[axis] = std::bit_cast<std::int16_t>(Read16(Add(play, 0x3220U + axis * 2U)));
   const auto player = Read32(Add(play, 0x20ACU));
   input.PlayerY = player != 0U ? ReadFloat(Add(player, 0x2CU)) : 0.0F;
-  input.Adult = Read32(kAgeWord) == 0U;
+  input.Adult = Read32(mCode.AgeWord) == 0U;
   return input;
 }
 
 bool TopScreenRainAdapter::Execute(std::uint32_t pc, GuestState &state, ExecutionResult *result,
                                    std::uint32_t *blocksConsumed) {
   if (!ShouldObserve(pc)) return false;
-  switch (pc) {
-  case kWeatherBlock:
+  if (pc == mCode.WeatherBlock)
     return mPhase == Phase::Idle ? Begin(state, result, blocksConsumed)
                                  : StepQuery(state, result, blocksConsumed);
-  case kWeatherReturn:
+  if (pc == mCode.WeatherReturn) {
     // Restore the native count, then run the original return block once.
     Write8(Add(mInput.Play, 0x326FU), mInput.NativeCount);
     mPhase = Phase::Idle;
     return false;
-  case kEnqueue:
-    return Enqueue(state, result, blocksConsumed);
-  case kSplashGate:
-    return SplashGate(state, result, blocksConsumed);
-  default:
-    return false;
   }
+  if (pc == mCode.Enqueue) return Enqueue(state, result, blocksConsumed);
+  return SplashGate(state, result, blocksConsumed);
 }
 
 bool TopScreenRainAdapter::Begin(GuestState &state, ExecutionResult *result,
@@ -211,13 +189,13 @@ bool TopScreenRainAdapter::NextQuery(GuestState &state, ExecutionResult *result,
   state = mCaller;
   state.r[0] = Add(mInput.Play, 0xA98U);
   state.r[1] = mScratch + 0xCU;
-  state.r[2] = mScratch + 0x10U;
+  state.r[2] = mCode.FloorQueryFindsActor ? mScratch + 0x10U : mScratch;
   state.r[3] = mScratch;
   state.r[13] = mScratch;
-  state.r[14] = kWeatherBlock;
+  state.r[14] = mCode.WeatherBlock;
   mPhase = Phase::Floor;
   ++mStats.Queries;
-  return Branch(kWeatherBlock, kFloorQuery, state, result, blocksConsumed);
+  return Branch(mCode.WeatherBlock, mCode.FloorQuery, state, result, blocksConsumed);
 }
 
 bool TopScreenRainAdapter::StepQuery(GuestState &state, ExecutionResult *result,
@@ -243,9 +221,9 @@ bool TopScreenRainAdapter::StepQuery(GuestState &state, ExecutionResult *result,
     state.vfp[0] = Read32(mScratch + 0x0U);
     state.vfp[1] = Read32(mScratch + 0x8U);
     state.r[13] = mScratch;
-    state.r[14] = kWeatherBlock;
+    state.r[14] = mCode.WeatherBlock;
     mPhase = Phase::Water;
-    return Branch(kWeatherBlock, kWaterQuery, state, result, blocksConsumed);
+    return Branch(mCode.WeatherBlock, mCode.WaterQuery, state, result, blocksConsumed);
   }
   mSurface.HasWater = state.r[0] != 0U;
   mSurface.WaterY = ReadFloat(mScratch + 0x14U);
@@ -258,30 +236,30 @@ bool TopScreenRainAdapter::CallWeather(GuestState &state, ExecutionResult *resul
   ++mStats.Draws;
   if (mPolicy.SurfaceAware) ++mStats.SurfaceDraws;
   Write8(Add(mInput.Play, 0x326FU), mPolicy.Count);
-  // The replaced block 0x002E2CC0..0x002E2CCC, from the block-entry frame.
+  // The replaced block (0x002E2CC0..0x002E2CCC), from the block-entry frame.
   state = mCaller;
-  state.r[2] = Read32(Add(state.r[13], 0x1ECU));
+  state.r[2] = Read32(Add(state.r[13], mCode.WeatherStack));
   state.r[1] = Add(state.r[4], 0x188U);
   state.r[0] = state.r[4];
-  state.r[14] = kWeatherReturn;
+  state.r[14] = mCode.WeatherReturn;
   mPhase = Phase::Weather;
-  return Branch(kWeatherBlock, kWeatherDraw, state, result, blocksConsumed);
+  return Branch(mCode.WeatherBlock, mCode.WeatherDraw, state, result, blocksConsumed);
 }
 
 bool TopScreenRainAdapter::Enqueue(GuestState &state, ExecutionResult *result,
                                    std::uint32_t *blocksConsumed) {
   const auto caller = state.r[14];
-  if (caller != kStreakReturn && caller != kSplashReturn) return false;
+  if (caller != mCode.StreakReturn && caller != mCode.SplashReturn) return false;
   std::array<float, 12> matrix{};
   for (std::uint32_t i = 0; i < matrix.size(); ++i) matrix[i] = ReadFloat(Add(state.r[2], i * 4U));
   auto instance = ReadInstance(matrix);
-  const bool streak = caller == kStreakReturn;
+  const bool streak = caller == mCode.StreakReturn;
   const bool keep = streak ? mRuntime.TransformStreak(mInput, instance)
                            : mRuntime.TransformSplash(mInput, instance, mEdgeRandom);
   if (!keep) {
     ++(streak ? mStats.StreaksDropped : mStats.SplashesDropped);
     // The loops ignore the enqueue's result; return without an instance.
-    return Branch(kEnqueue, caller, state, result, blocksConsumed);
+    return Branch(mCode.Enqueue, caller, state, result, blocksConsumed);
   }
   ++(streak ? mStats.StreaksKept : mStats.SplashesKept);
   const auto adjusted = WriteInstance(instance);
@@ -295,12 +273,12 @@ bool TopScreenRainAdapter::SplashGate(GuestState &state, ExecutionResult *result
   // 0x005F5530 answers -1e30 for the player height, so the splash loop runs
   // and each splash is tested against the cached surfaces instead.
   const float playerY = -1.0e30F;
-  const float eyeY = ReadFloat(Add(state.r[4], 0x34U));
+  const float eyeY = ReadFloat(Add(state.r[mCode.SplashViewRegister], 0x34U));
   state.vfp[0] = Bits(playerY);
   state.vfp[1] = Bits(eyeY);
   CompareFloat(state, playerY, eyeY);
   const bool higherOrSame = (state.cpsr & 0x20000000U) != 0U;  // BHS
-  return Branch(kSplashGate, higherOrSame ? kSplashSkip : kSplashLoop, state, result,
+  return Branch(mCode.SplashGate, higherOrSame ? mCode.SplashSkip : mCode.SplashLoop, state, result,
                 blocksConsumed);
 }
 

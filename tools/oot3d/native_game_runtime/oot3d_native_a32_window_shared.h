@@ -59,6 +59,7 @@
 #include "oot3d_native_pica_frontend.h"
 #include "oot3d_native_pica_composition.h"
 #include "triaevum_title_session.h"
+#include "triaevum_title_topscreen_hud.h"
 #include "oot3d_native_pica_presentation_scheduler.h"
 #include "oot3d_native_render_command_stream.h"
 #include "oot3d_native_pica_semantic_trace.h"
@@ -572,6 +573,11 @@ struct NativeWidescreenProjectionState {
   Oot3dNativeGame::TopScreenTextureOverrideRuntime *TopScreenTextureOverrides =
       nullptr;
   bool TopScreenUiProfile = false;
+  // The TopScreen HUD of a title that keeps its own interface otherwise (null
+  // without one), and whether it is drawn: not while the player shows the
+  // lower screen in play instead.
+  const Oot3dNativeGame::TitleTopScreenHud *TitleHud = nullptr;
+  bool TitleHudShown = false;
   Oot3dNativeGame::TopScreenUiConfig TopScreenConfig;
   Oot3dNativeGame::TopScreenExtendedInputFrame *TopScreenInput = nullptr;
   Oot3dNativeGame::TopScreenInputCadence *TopScreenInputClock = nullptr;
@@ -827,6 +833,14 @@ struct NativeControlPollingState {
   std::array<uint8_t, Oot3dNativeGame::kNativeControlActionCount> TraceKeyState{};
 };
 
+// The free camera in place of the title's Camera_Update, at its entry and each
+// time one of the functions it calls has returned there; false runs the game's.
+bool ExecuteTopScreenFreeCameraUpdate(const Oot3dNativeGame::TopScreenCameraCode &code, uint32_t pc,
+                                      bool enteredAtFunctionEntry, Oot3dNativeGame::NativeA32Memory &memory,
+                                      oot3d::recomp::a32::GuestState &state,
+                                      NativeCandidateDispatchState &dispatch,
+                                      oot3d::recomp::a32::ExecutionResult *result, uint32_t *blocksConsumed);
+
 bool ExecuteProductTopScreenHook(uint32_t pc, oot3d::recomp::a32::GuestState &state,
                                    oot3d::recomp::a32::MemoryBus &,
                                    oot3d::recomp::a32::ExecutionResult *result,
@@ -852,6 +866,7 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
                    bool topScreenUiProfile,
                    bool topScreenFreeCameraEnabled,
                    const Oot3dNativeGame::NativeA32TouchSurface *topScreenTouchSurface,
+                   const Oot3dNativeGame::LowerScreenPlacement &lowerScreen,
                    Oot3dNativeGame::NativeControlConfigRuntime &controls,
                    const Oot3dNativeGame::NativeAimProfileTransform
                        &aimTransform,

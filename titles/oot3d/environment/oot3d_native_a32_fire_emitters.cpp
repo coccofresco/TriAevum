@@ -134,7 +134,8 @@ bool IsNativeFireEmitterActor(uint16_t id) noexcept {
 }
 
 void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t playState, uint32_t actor,
-                               uint16_t id, uint16_t params, std::vector<PicaScenePointLight>& lights) {
+                               uint16_t id, uint16_t params, std::vector<PicaScenePointLight>& lights,
+                               const Oot3dSceneCode& code) {
     const Reader a(memory, actor);
     Vec3 p{}, scale{};
     float shapeOffset = 0.0F;
@@ -152,7 +153,7 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         // burning wings (+0x1A4, +0x1B0, stored 5 lower) when they are fresh.
         uint8_t aura = 0;
         if (!a.U8(0x250U, aura) || aura != 1U) return;
-        if (draw == 0x002A3F04U) {
+        if (draw == code.FireflyLensDraw) {
             uint8_t lens = 0;
             if (!memory.Read8(playState + 0x208FU, &lens) || lens == 0U) return;
         }
@@ -205,7 +206,7 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         uint32_t action = 0, state = 0;
         float frame = 0.0F;
         int16_t yaw = 0;
-        if (!a.U32(0x97CU, action) || action != 0x003DC074U || !a.U32(0x978U, state) || state != 3U ||
+        if (!a.U32(0x97CU, action) || action != code.DodongoBreatheFire || !a.U32(0x978U, state) || state != 3U ||
             !a.F(0x1E0U, frame) || frame < 29.0F || frame > 43.0F || !a.S16(kWorldYaw, yaw))
             return;
         const float alpha = 255.0F - 10.0F * std::trunc(frame - 29.0F);
@@ -282,7 +283,7 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         // behind its world yaw at height 40, spread by the 90-count timer.
         uint32_t action = 0;
         int16_t yaw = 0, timer = 0;
-        if (params == 0U || !a.U32(0x1BCU, action) || action != 0x003DFD44U || !a.S16(kWorldYaw, yaw) ||
+        if (params == 0U || !a.U32(0x1BCU, action) || action != code.SimaFireJet || !a.S16(kWorldYaw, yaw) ||
             !a.S16(0x1C0U, timer))
             return;
         const int t = timer;
@@ -321,11 +322,11 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         if (!(arrow.U8(0x305U, stopped) && (stopped & 2U) != 0U) && !arrow.V(kPosition, at)) return;
         float level = alpha / 255.0F;
         float reach = 250.0F;
-        if (action == 0x003F2F1CU) {
+        if (action == code.FireArrowCharge) {
             const float charge = std::clamp(radius / 10.0F, 0.0F, 1.0F);
             level *= charge;
             reach *= charge;
-        } else if (action == 0x0010ECE4U) {
+        } else if (action == code.FireArrowHit) {
             const float k = (static_cast<float>(timer) - 8.0F) / 24.0F;
             reach += 350.0F * std::clamp(1.0F - k * k, 0.0F, 1.0F);
         }
@@ -378,7 +379,7 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         uint32_t clock = 0;
         uint16_t divisorRaw = 1;
         float q = 1.0F;
-        if (memory.Read32(0x0051B2F4U, &clock) && clock != 0U && memory.Read16(clock + 0x110U, &divisorRaw) &&
+        if (memory.Read32(code.TimeStatePointer, &clock) && clock != 0U && memory.Read16(clock + 0x110U, &divisorRaw) &&
             std::bit_cast<int16_t>(divisorRaw) > 0)
             q = static_cast<float>(std::bit_cast<int16_t>(divisorRaw));
         const auto n = [&](float x) { return static_cast<float>(static_cast<int>(x / q + 0.5F)); };
@@ -438,7 +439,7 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         const uint32_t kind = params & 0xFFU;
         uint32_t ringDraw = 0;
         uint8_t alpha = 0;
-        if ((kind != 7U && kind != 16U && kind != 17U) || !a.U32(0x2A0U, ringDraw) || ringDraw != 0x00262D34U ||
+        if ((kind != 7U && kind != 16U && kind != 17U) || !a.U32(0x2A0U, ringDraw) || ringDraw != code.LightRingDraw ||
             !a.NonZero32(0x2A8U) || !a.U8(0x28AU, alpha) || alpha == 0U)
             return;
         out.Add(0U, p, 400.0F, alpha / 255.0F * 0.5F, kLightRing);
@@ -483,10 +484,9 @@ void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t p
         // bridge is down, growing to 0.008 as it rises at night, 0.008 in
         // the later scene layers. Layer 12 (save context +0x14E8 at
         // 0x00588E40) draws none and leaves the static as it was.
-        constexpr uint32_t kFlameScale = 0x005135B4U, kSceneLayer = 0x00588E40U;
         uint32_t scaleBits = 0, layer = 0;
-        if (params != 0xFFFFU || !memory.Read32(kSceneLayer, &layer) || layer == 12U ||
-            !memory.Read32(kFlameScale, &scaleBits))
+        if (params != 0xFFFFU || !memory.Read32(code.SaveContextSceneLayer, &layer) || layer == 12U ||
+            !memory.Read32(code.DrawbridgeFlameScale, &scaleBits))
             return;
         const float level = std::bit_cast<float>(scaleBits) / 0.008F;
         if (!std::isfinite(level)) return;

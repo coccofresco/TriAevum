@@ -141,7 +141,7 @@ bool ReadTopScreenTouchDynamicState(
   }
   *state = {};
 
-  constexpr std::uint32_t kPauseTouchButtonState = 0x0050AF34U;
+  const std::uint32_t kPauseTouchButtonState = TopScreenGuestAddress(0x0050AF34U);
   constexpr std::array<std::uint32_t, 4> kNativeButtonOffsets{0x4CU, 0x50U,
                                                               0x44U, 0x48U};
   std::array<std::uint32_t, 4> nativeButtons{};
@@ -190,12 +190,12 @@ bool ReadTopScreenHudCompositorGate(NativeA32Memory &memory,
     return false;
   }
   *gate = {};
-  constexpr std::uint32_t kPauseRoot = 0x005043D4U;
-  constexpr std::uint32_t kSaveContext = 0x00587958U;
-  constexpr std::uint32_t kRuntimeState = 0x00588958U;
-  constexpr std::array<std::uint32_t, 4> kCompetingOwnerStates{
-      0x0050446CU + 0x18U, 0x005066F8U + 0x34U, 0x00506CB0U + 0x38U,
-      0x0050A508U + 0x28U};
+  const std::uint32_t kPauseRoot = TopScreenGuestAddress(0x005043D4U);
+  const std::uint32_t kSaveContext = TopScreenGuestAddress(0x00587958U);
+  const std::uint32_t kRuntimeState = TopScreenGuestAddress(0x00588958U);
+  const std::array<std::uint32_t, 4> kCompetingOwnerStates{
+      TopScreenGuestAddress(0x0050446CU) + 0x18U, TopScreenGuestAddress(0x005066F8U) + 0x34U,
+      TopScreenGuestAddress(0x00506CB0U) + 0x38U, TopScreenGuestAddress(0x0050A508U) + 0x28U};
   std::uint32_t playState = 0U;
   std::uint8_t stateType = 0U;
   std::uint8_t stateSubtype = 0U;
@@ -211,7 +211,7 @@ bool ReadTopScreenHudCompositorGate(NativeA32Memory &memory,
       !memory.Read16(playState + 0x318CU, &playerTransition) ||
       !memory.Read8(playState + 0x7F40U, &playerHudSuppressed) ||
       !memory.Read32(kRuntimeState + 0x4E4U, &runtimeMode) ||
-      !memory.Read32(0x004FC648U + 0x48U, &alternateHudOwner)) {
+      !memory.Read32(TopScreenGuestAddress(0x004FC648U) + 0x48U, &alternateHudOwner)) {
     SetError(error, "cannot read native TopScreen HUD compositor gate");
     return false;
   }
@@ -269,7 +269,7 @@ bool ReadTopScreenGameplayInCutsceneMode(NativeA32Memory &memory, std::uint32_t 
   // (0x0036A7A0; mask and global state from its literals 0x0036A834/38).
   constexpr std::uint32_t kPlayCutsceneState = 0x22A0U;
   constexpr std::uint32_t kPlayerCutsceneBlockingMask = 0x20000080U;
-  constexpr std::uint32_t kPlayerCutsceneGlobalState = 0x00588E58U;
+  const std::uint32_t kPlayerCutsceneGlobalState = TopScreenGuestAddress(0x00588E58U);
   std::uint8_t playCutscene = 0U;
   oot3d::gameplay::PlayerCutsceneModeState state;
   std::uint8_t itemAction = 0U;
@@ -299,9 +299,9 @@ bool ReadTopScreenTouchSituation(NativeA32Memory &memory, bool menu, TopScreenTo
     return false;
   }
   *situation = TopScreenTouchSituation::Gameplay;
-  constexpr std::uint32_t kGameMode = 0x00588E3CU;
-  constexpr std::uint32_t kPauseRoot = 0x005043D4U;
-  constexpr std::uint32_t kMessageContext = 0x005C1878U;
+  const std::uint32_t kGameMode = TopScreenGuestAddress(0x00588E3CU);
+  const std::uint32_t kPauseRoot = TopScreenGuestAddress(0x005043D4U);
+  const std::uint32_t kMessageContext = TopScreenGuestAddress(0x005C1878U);
   constexpr std::uint32_t kTextboxState = 0xF38U;
   std::uint32_t gameMode = 0U, playState = 0U, textbox = 0U;
   if (!memory.Read32(kGameMode, &gameMode) || !memory.Read32(kPauseRoot + 0x0CU, &playState) ||
@@ -350,9 +350,9 @@ bool ReadTopScreenQuestPageDrawSuppressed(NativeA32Memory &memory,
   }
   *suppressed = false;
   // 0x002FCAD4, 0x002FCAEC, 0x002FCDD4 and 0x004392B0, as in 0x005C91D0.
-  constexpr std::array<std::uint32_t, 4> kPauseOwnerStates{
-      0x0050446CU + 0x18U, 0x005066F8U + 0x34U, 0x00506CB0U + 0x38U,
-      0x0050A508U + 0x28U};
+  const std::array<std::uint32_t, 4> kPauseOwnerStates{
+      TopScreenGuestAddress(0x0050446CU) + 0x18U, TopScreenGuestAddress(0x005066F8U) + 0x34U,
+      TopScreenGuestAddress(0x00506CB0U) + 0x38U, TopScreenGuestAddress(0x0050A508U) + 0x28U};
   for (const auto address : kPauseOwnerStates) {
     std::uint32_t active = 0U;
     if (!memory.Read32(address, &active)) {
@@ -366,7 +366,7 @@ bool ReadTopScreenQuestPageDrawSuppressed(NativeA32Memory &memory,
   }
   // 0x005CEE58 (the latch) and the native byte 0x005C3F71.
   std::uint8_t runtimeGate = 0U;
-  if (runtimeSceneLatch && !memory.Read8(0x005C3F71U, &runtimeGate)) {
+  if (runtimeSceneLatch && !memory.Read8(TopScreenGuestAddress(0x005C3F71U), &runtimeGate)) {
     SetError(error, "cannot read native TopScreen runtime scene gate");
     return false;
   }
@@ -378,7 +378,7 @@ bool ApplyTopScreenNativeTouchQuad28Layout(
     NativeA32Memory &memory, TopScreenNativeTouchQuad28LayoutStats *stats,
     std::string *error) {
   TopScreenNativeTouchQuad28LayoutStats result;
-  constexpr std::uint32_t kPauseTouchButtonState = 0x0050AF34U;
+  const std::uint32_t kPauseTouchButtonState = TopScreenGuestAddress(0x0050AF34U);
   constexpr std::uint32_t kPayloadTargetQuad = 28U;
   constexpr std::uint32_t kPositionStride = 0x30U;
   constexpr std::uint32_t kVertexStride = 0x0CU;
@@ -421,7 +421,7 @@ bool ApplyTopScreenNativeTouchQuad28Layout(
   // 2.1.1 005D6760..6844 tests Play+2DD4 through the root PlayState
   // *(005043D4+C). PauseTouchButton+14 is a separate renderer-side object
   // (its +100/+101/+104/+2DD4 are not PlayState fields).
-  constexpr std::uint32_t kPlayStateRoot = 0x005043D4U + 0x0CU;
+  const std::uint32_t kPlayStateRoot = TopScreenGuestAddress(0x005043D4U) + 0x0CU;
   std::uint32_t playState = 0U;
   if (!memory.Read32(kPlayStateRoot, &playState)) {
     SetError(error, "cannot read native TopScreen touch-quad PlayState owner");
@@ -658,8 +658,10 @@ bool ReadTopScreenTabHintInputs(NativeA32Memory &memory, TopScreenTabHintInputs 
   if (inputs == nullptr) return false;
   // 3.0 0x005D4A0C: Items 0x0050672C, Gear 0x00504484, Map 0x00506CE8.
   std::uint32_t items = 0U, gear = 0U, map = 0U, held = 0U;
-  if (!memory.Read32(0x0050672CU, &items) || !memory.Read32(0x00504484U, &gear) ||
-      !memory.Read32(0x00506CE8U, &map) || !memory.Read32(0x005655A0U, &held))
+  if (!memory.Read32(TopScreenGuestAddress(0x0050672CU), &items) ||
+      !memory.Read32(TopScreenGuestAddress(0x00504484U), &gear) ||
+      !memory.Read32(TopScreenGuestAddress(0x00506CE8U), &map) ||
+      !memory.Read32(TopScreenGuestAddress(0x005655A0U), &held))
     return false;
   inputs->PageOpen = items != 0U || gear != 0U || map != 0U;
   inputs->LeftHeld = (held & 0x200U) != 0U;
@@ -733,9 +735,9 @@ bool ReadTopScreenFileSelectStripActive(NativeA32Memory &memory, bool *active,
     return false;
   }
   *active = false;
-  constexpr std::uint32_t kPauseRoot = 0x005043D4U;
-  constexpr std::uint32_t kRuntimeState = 0x00588958U;
-  constexpr std::uint32_t kDisplayState = 0x005C3F00U;
+  const std::uint32_t kPauseRoot = TopScreenGuestAddress(0x005043D4U);
+  const std::uint32_t kRuntimeState = TopScreenGuestAddress(0x00588958U);
+  const std::uint32_t kDisplayState = TopScreenGuestAddress(0x005C3F00U);
   std::uint32_t scene = 0U;
   std::uint32_t runtimeMode = 0U;
   std::uint8_t displayReadyA = 0U;
@@ -832,7 +834,7 @@ bool ReadTopScreenPlayerNestedOwner(NativeA32Memory &memory, bool *nestedOwner) 
   *nestedOwner = false;
   std::uint32_t play = 0U, player = 0U, nested = 0U;
   std::uint8_t type = 0U, subtype = 0U;
-  if (!memory.Read32(0x005043D4U + 0x0CU, &play)) return false;
+  if (!memory.Read32(TopScreenGuestAddress(0x005043D4U) + 0x0CU, &play)) return false;
   if (play == 0U) return true;
   if (!memory.Read8(play + 0x100U, &type) || !memory.Read8(play + 0x101U, &subtype))
     return false;
@@ -857,7 +859,7 @@ bool AppendTopScreenNativeItemIconCopies(
   // gPauseTouchButtonState+0x14, not gPauseUiRootState.  Keeping this owner
   // relationship is required because the two globals do not alias during
   // gameplay.
-  constexpr std::uint32_t kPauseTouchButtonState = 0x0050AF34U;
+  const std::uint32_t kPauseTouchButtonState = TopScreenGuestAddress(0x0050AF34U);
   std::uint32_t playState = 0U;
   std::uint32_t renderer = 0U;
   if (!memory.Read32(kPauseTouchButtonState + 0x14U, &playState) ||
@@ -1008,21 +1010,21 @@ bool AppendTopScreenNativeCounters(
     SetError(error, "native TopScreen number-glyph texture is unavailable");
     return false;
   }
-  constexpr std::uint32_t kSaveContext = 0x00587958U;
+  const std::uint32_t kSaveContext = TopScreenGuestAddress(0x00587958U);
   std::uint16_t rupeesRaw = 0U;
   std::uint32_t upgrades = 0U, walletMask = 0U;
   std::uint8_t walletShift = 0U;
   std::uint16_t walletCapacity = 0U;
   if (!memory.Read16(kSaveContext + 0x48U, &rupeesRaw) ||
       !memory.Read32(kSaveContext + 0xB8U, &upgrades) ||
-      !memory.Read32(0x0053CBD4U, &walletMask) ||
-      !memory.Read8(0x0053CB20U, &walletShift)) {
+      !memory.Read32(TopScreenGuestAddress(0x0053CBD4U), &walletMask) ||
+      !memory.Read8(TopScreenGuestAddress(0x0053CB20U), &walletShift)) {
     SetError(error, "cannot read native TopScreen rupee count");
     return false;
   }
   const std::uint32_t walletIndex =
       ((upgrades & walletMask) >> (walletShift & 31U)) & 3U;
-  if (!memory.Read16(0x0053CC04U + walletIndex * 2U, &walletCapacity)) {
+  if (!memory.Read16(TopScreenGuestAddress(0x0053CC04U) + walletIndex * 2U, &walletCapacity)) {
     SetError(error, "cannot read native TopScreen wallet capacity");
     return false;
   }
@@ -1048,10 +1050,10 @@ bool AppendTopScreenNativeCounters(
   // The ammo counters below belong to the touch-button owner
   // PauseTouchButton+14, whose +100/+101/+104 are not PlayState fields: the
   // key gate read through it never passed.
-  constexpr std::uint32_t kPauseTouchButtonState = 0x0050AF34U;
+  const std::uint32_t kPauseTouchButtonState = TopScreenGuestAddress(0x0050AF34U);
   std::uint32_t playState = 0U;
   std::uint32_t touchOwner = 0U;
-  if (!memory.Read32(0x005043D4U + 0x0CU, &playState) ||
+  if (!memory.Read32(TopScreenGuestAddress(0x005043D4U) + 0x0CU, &playState) ||
       !memory.Read32(kPauseTouchButtonState + 0x14U, &touchOwner)) {
     SetError(error, "cannot read native TopScreen PlayState");
     return false;
@@ -1260,9 +1262,9 @@ bool ReadTopScreenAuxiliaryTouchInputs(NativeA32Memory &memory,
   }
   *inputs = {};
 
-  constexpr std::uint32_t kPauseRoot = 0x005043D4U;
-  constexpr std::uint32_t kPauseTouchButtonState = 0x0050AF34U;
-  constexpr std::uint32_t kAlternateHudOwner = 0x004FC648U;
+  const std::uint32_t kPauseRoot = TopScreenGuestAddress(0x005043D4U);
+  const std::uint32_t kPauseTouchButtonState = TopScreenGuestAddress(0x0050AF34U);
+  const std::uint32_t kAlternateHudOwner = TopScreenGuestAddress(0x004FC648U);
   std::uint32_t playState = 0U;
   std::uint32_t alternateRenderer = 0U;
   if (!memory.Read32(kPauseRoot + 0x0CU, &playState) ||
@@ -1282,7 +1284,7 @@ bool ReadTopScreenAuxiliaryTouchInputs(NativeA32Memory &memory,
     // 005D91FC..9220: 20x10 UV(128,56,48,24), extra X +1.
     std::uint32_t viewActor = 0U;
     std::uint16_t viewActorMode = 0U;
-    if (!memory.Read32(0x0051B2F4U, &viewActor) ||
+    if (!memory.Read32(TopScreenGuestAddress(0x0051B2F4U), &viewActor) ||
         (viewActor != 0U && !memory.Read16(viewActor + 0x4B2U, &viewActorMode))) {
       SetError(error, "cannot read native TopScreen View variant");
       return false;
@@ -1327,8 +1329,8 @@ bool ReadTopScreenAuxiliaryTouchInputs(NativeA32Memory &memory,
 bool AdvanceTopScreenViewAlpha(NativeA32Memory &memory, float *alpha) {
   if (alpha == nullptr) return false;
   std::uint32_t mode = 0U, play = 0U, player = 0U;
-  if (!memory.Read32(0x0050AF68U, &mode) ||
-      !memory.Read32(0x005043E0U, &play)) return false;
+  if (!memory.Read32(TopScreenGuestAddress(0x0050AF68U), &mode) ||
+      !memory.Read32(TopScreenGuestAddress(0x005043E0U), &play)) return false;
   float target = 1.0F;
   if (mode == 2U && play != 0U) {
     std::uint8_t type = 0U, subtype = 0U;
@@ -1457,8 +1459,8 @@ bool BeginTopScreenTouchCopyUpdate(NativeA32Memory &memory,
                                   TopScreenTouchCopyState *state) {
   if (state == nullptr) return false;
   std::uint32_t mode = 0U, alternate = 0U;
-  if (!memory.Read32(0x0050AF68U, &mode) ||
-      !memory.Read32(0x004FC688U, &alternate)) return false;
+  if (!memory.Read32(TopScreenGuestAddress(0x0050AF68U), &mode) ||
+      !memory.Read32(TopScreenGuestAddress(0x004FC688U), &alternate)) return false;
   // 005D4AAC..4AE0: consume the OLD latch BEFORE input transactions.
   state->SuppressBCopies =
       (state->PreviousNestedOwnerActive || mode == 11U) && alternate != 0U;
@@ -1474,7 +1476,7 @@ bool FinishTopScreenTouchCopyUpdate(NativeA32Memory &memory,
   // the player only after input routing. Null player also clears the latch.
   std::uint32_t play = 0U, player = 0U, nested = 0U;
   std::uint8_t type = 0U, subtype = 0U;
-  if (!memory.Read32(0x005043E0U, &play)) return false;
+  if (!memory.Read32(TopScreenGuestAddress(0x005043E0U), &play)) return false;
   if (play != 0U) {
     if (!memory.Read8(play + 0x100U, &type) ||
         !memory.Read8(play + 0x101U, &subtype)) return false;
@@ -1494,11 +1496,11 @@ bool AppendTopScreenNativeTouchCopies(
     TopScreenNativeTouchCopyStats *stats, std::string *error,
     const TopScreenUiConfig *config, bool suppressBCopies) {
   TopScreenNativeTouchCopyStats result;
-  constexpr std::uint32_t kPauseTouchButtonState = 0x0050AF34U;
+  const std::uint32_t kPauseTouchButtonState = TopScreenGuestAddress(0x0050AF34U);
   std::uint32_t touchState = 0U;
   std::uint32_t play = 0U;
   if (!memory.Read32(kPauseTouchButtonState + 0x34U, &touchState) ||
-      !memory.Read32(0x005043D4U + 0x0CU, &play)) {
+      !memory.Read32(TopScreenGuestAddress(0x005043D4U) + 0x0CU, &play)) {
     SetError(error, "cannot read native TopScreen touch-copy visibility state");
     return false;
   }
@@ -1517,8 +1519,8 @@ bool AppendTopScreenNativeTouchCopies(
     if (type == 3U && subtype == 2U && scene >= 3U && scene <= 16U) {
       std::uint16_t index = 0U;
       std::uint8_t value = 0U;
-      if (!memory.Read16(0x00587958U + 0x1592U, &index) ||
-          !memory.Read8(0x00587958U + 0xD4U + index, &value)) {
+      if (!memory.Read16(TopScreenGuestAddress(0x00587958U) + 0x1592U, &index) ||
+          !memory.Read8(TopScreenGuestAddress(0x00587958U) + 0xD4U + index, &value)) {
         SetError(error, "cannot read native TopScreen touch-copy save flag");
         return false;
       }
@@ -1984,7 +1986,7 @@ bool RelocateTopScreenTimerQuad(std::array<TopScreenVec3, 4> &quad,
 
 bool ApplyTopScreenTimerCounterLayout(NativeA32Memory &memory, float hudScale,
                                      std::string *error) {
-  constexpr std::uint32_t kTimerCounterBinding = 0x004FC674U;
+  const std::uint32_t kTimerCounterBinding = TopScreenGuestAddress(0x004FC674U);
   std::uint32_t counter = 0U, renderer = 0U, digits = 0U, count = 0U,
                 positions = 0U;
   if (!memory.Read32(kTimerCounterBinding, &counter)) {
