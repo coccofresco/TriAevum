@@ -362,6 +362,7 @@ private:
 #if defined(TRIAEVUM_DEVELOPER_TOOLS)
   // F1 > Dev Tools warping (developer builds only).
   std::shared_ptr<Oot3dNativeGame::DevWarpTitleAbi> devToolsTitle;
+  Oot3dNativeGame::DevWarpGuestCode devWarpCode;
   // TRIAEVUM_SURFACE_TRACE: a surface-lighting trace requested at a host frame.
   std::string devSurfaceTracePath;
   uint32_t devSurfaceTraceFrame = 0;

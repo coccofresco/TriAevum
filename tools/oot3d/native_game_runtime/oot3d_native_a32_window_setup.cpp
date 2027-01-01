@@ -713,6 +713,9 @@ void NativeA32WindowSession::Setup() {
         .DevToolsTitle = &devToolsTitle,
 #endif
         .FreeCamera = nativeCandidateDispatch.DevFreeCamera,
+#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+        .DevWarpCode = &devWarpCode,
+#endif
         .MessageEditsPath = launch.TitleMessageEditsPath,
         .Oot3dComposition = &picaCompositionTracker};
     titleSession->InstallHooks(titleHooks);
@@ -1368,10 +1371,10 @@ void NativeA32WindowSession::Setup() {
       Oot3dNativeGame::CreatePhotoModePanel(nativeCandidateDispatch.DevFreeCamera, photoMode));
 #if defined(TRIAEVUM_DEVELOPER_TOOLS)
   // Shared developer tools; guest ABI and catalog are supplied by the title.
-  if (titleAdapter == Oot3dNativeGame::TitleAdapter::Oot3dEur || devToolsTitle) {
+  if (Oot3dNativeGame::TitleHasOot3dDeveloperTools(titleAdapter) || devToolsTitle) {
   devWarp = std::make_shared<Oot3dNativeGame::DevWarpRuntime>(
       std::filesystem::path(launch.Host.ConfigurationPath).parent_path() /
-          (devToolsTitle ? "developer-tools-mm3d.json" : "developer-tools.json"), devToolsTitle);
+          (devToolsTitle ? "developer-tools-mm3d.json" : "developer-tools.json"), devToolsTitle, devWarpCode);
   applicationSettingsTabs.push_back(
       Oot3dNativeGame::CreateDevToolsPanel(devWarp, languageSettings->BootLanguage()));
   // Scripted check of the Better list without the menu:

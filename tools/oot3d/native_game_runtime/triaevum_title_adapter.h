@@ -109,8 +109,10 @@ inline constexpr std::string_view kMm3dCodeBinSha256 =
 [[nodiscard]] inline bool TitleReadsOot3dPlayerActor(TitleAdapter adapter) noexcept {
     return adapter == TitleAdapter::Oot3dEur;
 }
+// Those of the game rather than of one executable: OoT3D's in every region,
+// once the title says where its code has what a warp uses (DevWarpGuestCode).
 [[nodiscard]] inline bool TitleHasOot3dDeveloperTools(TitleAdapter adapter) noexcept {
-    return adapter == TitleAdapter::Oot3dEur;
+    return adapter == TitleAdapter::Oot3dEur || adapter == TitleAdapter::Oot3dKor;
 }
 
 [[nodiscard]] inline const char* TitleAdapterName(TitleAdapter adapter) noexcept {

@@ -71,15 +71,18 @@ int main() {
     Check(ResolveTitleAdapter(oneOff) == TitleAdapter::Generic, "a one-digit-off hash resolved");
     Check(std::string(TitleAdapterName(TitleAdapter::Generic)) == "generic", "generic adapter name");
 
-    // The OoT3D gates (a3fc81ad) are on for the EUR adapter, off elsewhere.
+    // The OoT3D gates (a3fc81ad) are on for the EUR adapter, off elsewhere;
+    // the developer tools are for OoT3D in every region.
     Check(TitleReadsOot3dSceneTime(TitleAdapter::Oot3dEur), "OoT3D night/scene time gate is off");
     Check(TitleReadsOot3dPlayerActor(TitleAdapter::Oot3dEur), "OoT3D player gate is off");
     Check(TitleHasOot3dDeveloperTools(TitleAdapter::Oot3dEur), "OoT3D developer-tools gate is off");
     for (const auto other : {TitleAdapter::Oot3dKor, TitleAdapter::Mm3d, TitleAdapter::Generic}) {
         Check(!TitleReadsOot3dSceneTime(other), "another title reads OoT3D's night/scene time");
         Check(!TitleReadsOot3dPlayerActor(other), "another title reads OoT3D's player actor");
-        Check(!TitleHasOot3dDeveloperTools(other), "another title gets OoT3D's developer tools");
     }
+    Check(TitleHasOot3dDeveloperTools(TitleAdapter::Oot3dKor), "OoT3D KOR has no developer tools");
+    for (const auto other : {TitleAdapter::Mm3d, TitleAdapter::Generic})
+        Check(!TitleHasOot3dDeveloperTools(other), "another title gets OoT3D's developer tools");
     Check(TitlePublishesSceneView(TitleAdapter::Oot3dEur) && TitleAppliesSceneFov(TitleAdapter::Oot3dEur),
           "OoT3D scene view gates are off");
     Check(!TitlePublishesSceneView(TitleAdapter::Generic), "a generic title publishes a scene view");

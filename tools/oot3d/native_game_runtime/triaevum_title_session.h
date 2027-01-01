@@ -42,6 +42,7 @@ namespace Oot3dNativeGame {
 
 class DevFreeCamera;
 class DevWarpRuntime;
+struct DevWarpGuestCode;
 class DevWarpTitleAbi;
 class NativeA32Process;
 class NativeA32SceneViewProbe;
@@ -74,6 +75,9 @@ struct TitleSessionHookSetup {
   // and the free camera its hooks drive.
   std::shared_ptr<DevWarpTitleAbi> *DevToolsTitle = nullptr;
   std::shared_ptr<DevFreeCamera> FreeCamera;
+  // Developer builds: where a title that is OoT3D at other addresses has what
+  // OoT3D's own warps use (it then needs no guest ABI).
+  DevWarpGuestCode *DevWarpCode = nullptr;
   // Local launcher preparation, never serialized into a game savestate.
   std::filesystem::path MessageEditsPath;
   // The session's own composition of OoT3D's draws, for a title that is OoT3D
@@ -160,7 +164,7 @@ public:
   // preparation behind the persistent pipeline cache
   // (fast/renderer3ds/title_shader_preparation.h). Without them the renderer
   // uses no always-available programs; every program a draw uses is still
-  // compiled when the draw needs it. OoT3D (no session) has them.
+  // compiled when the draw needs it. OoT3D has them, with a session or not.
   [[nodiscard]] virtual bool PreparedShaders() const { return false; }
   // The title's built-in shader packs (a vertex-program family and a
   // fragment-family pack). The window session installs them before the
@@ -169,9 +173,10 @@ public:
   [[nodiscard]] virtual std::span<const unsigned char> BuiltInVertexProgramPack() const { return {}; }
   [[nodiscard]] virtual std::span<const unsigned char> BuiltInFragmentProgramPack() const { return {}; }
   // The title's pipeline cache namespace: its own pipeline cache files in
-  // the renderer cache directory, never another title's (non-empty; lower
-  // case letters, digits, '_' and '-'). OoT3D (no session) keeps the
-  // original file names.
+  // the renderer cache directory, never another title's (lower case letters,
+  // digits, '_' and '-'). OoT3D keeps the original file names: empty, for its
+  // own adapter (no session) and for a session of the same game, which draws
+  // with the same programs.
   [[nodiscard]] virtual std::string_view PipelineCacheNamespace() const = 0;
   // Whether the renderer's opaque depth prepass is on by default for the
   // title (measured per title; TRIAEVUM_DEPTH_PREPASS overrides). OoT3D (no

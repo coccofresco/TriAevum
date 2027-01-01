@@ -282,6 +282,13 @@ target_link_libraries(oot3d_kor_scene_code_tests PRIVATE
     oot3d_ui_topscreen oot3d_native_pica_composition)
 oot3d_target_defaults(oot3d_kor_scene_code_tests FOLDER Tests)
 
+# Photo mode's free camera in OoT3D's main camera (EUR and KOR).
+add_executable(oot3d_free_camera_tests EXCLUDE_FROM_ALL
+    tools/oot3d/native_game_runtime/oot3d_free_camera_tests.cpp)
+target_include_directories(oot3d_free_camera_tests PRIVATE tools/oot3d/native_game_runtime)
+target_link_libraries(oot3d_free_camera_tests PRIVATE oot3d_native_a32_process)
+oot3d_target_defaults(oot3d_free_camera_tests FOLDER Tests)
+
 # OoT3D KOR's file select on the upper screen, by the EUR profile's code.
 add_executable(oot3d_kor_topscreen_file_select_tests EXCLUDE_FROM_ALL
     titles/oot3d/topscreen/oot3d_top_screen_reframed_file_select.cpp
@@ -765,8 +772,9 @@ if (TARGET oot3d_native_a32_aot OR TARGET oot3d_native_whole_aot OR
             "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d/topscreen"
             "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d/gameplay"
             "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d/environment"
+            "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d_kor/adapter"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/decomp_support/include")
-        target_link_libraries(oot3d_dev_warp_tests PRIVATE oot3d_native_game_runtime)
+        target_link_libraries(oot3d_dev_warp_tests PRIVATE oot3d_native_game_runtime oot3d_ui_topscreen)
         oot3d_target_defaults(oot3d_dev_warp_tests FOLDER Tests)
         if(TRIAEVUM_TITLE_MM3D)
             add_executable(mm3d_dev_tools_tests EXCLUDE_FROM_ALL

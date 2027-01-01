@@ -36,6 +36,13 @@ public:
   bool PreparedShaders() const override { return true; }
   std::string_view PipelineCacheNamespace() const override { return "prepared"; }
 };
+// A session of OoT3D itself (the Korean card): EUR's programs and cache files.
+class SharedOot3dSession final : public TitleSession {
+public:
+  const char *GameName() const override { return "Shared"; }
+  bool PreparedShaders() const override { return true; }
+  std::string_view PipelineCacheNamespace() const override { return {}; }
+};
 
 Fast::Renderer3ds::TitleShaderPreparationPlan PlanFor(TitleAdapter adapter, const TitleSession *session) {
   return Fast::Renderer3ds::ResolveTitleShaderPreparationPlan({TitlePreparedShaders(adapter, session), {}});
@@ -67,6 +74,12 @@ int main() {
   const PreparedSession prepared;
   Check(PlanFor(TitleAdapter::Mm3d, &prepared).AlwaysAvailablePrograms,
         "a prepared title session does not restore always-available programs");
+  // A session that shares OoT3D's programs starts with the files Forge prepares.
+  const SharedOot3dSession shared;
+  Check(PlanFor(TitleAdapter::Oot3dKor, &shared).AlwaysAvailablePrograms,
+        "an OoT3D session lost always-available programs");
+  Check(NriCacheFileFor(TitleAdapter::Oot3dKor, &shared) == kNriCacheFile,
+        "an OoT3D session does not read the pipeline cache Forge prepares");
   // The session, not the adapter, decides once a title has one.
   Check(!TitlePreparedShaders(TitleAdapter::Oot3dEur, &unprepared), "the adapter overrode its session");
   // Owner decision 2b (2026-11-09, release decision D4 reverted): the window

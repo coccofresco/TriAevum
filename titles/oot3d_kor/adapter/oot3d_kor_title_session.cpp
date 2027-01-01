@@ -5,7 +5,11 @@
 // interface's, and publishes the scene view with its lights, time and actors.
 #include "triaevum_title_session.h"
 
+#include "oot3d_dev_free_camera_guest.h"
 #include "oot3d_environment_time.h"
+#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+#include "oot3d_kor_dev_warp.h"
+#endif
 #include "oot3d_kor_scene_code.h"
 #include "oot3d_kor_title_contracts.h"
 #include "oot3d_kor_topscreen_pages.h"
@@ -13,6 +17,7 @@
 #include "oot3d_native_a32_scene_view.h"
 #include "oot3d_native_actor_interactions.h"
 #include "oot3d_native_room_shadow_shell.h"
+#include "oot3d_rumble_events.h"
 #include "oot3d_scene_environment.h"
 #include "oot3d_static_shadow_actor_catalog.h"
 
@@ -35,7 +40,11 @@ constexpr uint32_t kTopScreenUpdatePcs[]{
 class Oot3dKorTitleSession final : public TitleSession {
 public:
   const char *GameName() const override { return "Ocarina of Time 3D (Korean)"; }
-  std::string_view PipelineCacheNamespace() const override { return "oot3d_kor"; }
+  // It draws with EUR's programs: the built-in families, the packaged corpus
+  // and the pipelines Forge prepares from it are this title's too, in the
+  // cache files Forge writes them to.
+  bool PreparedShaders() const override { return true; }
+  std::string_view PipelineCacheNamespace() const override { return {}; }
 
   void InstallHooks(TitleSessionHookSetup &setup) override {
     if (setup.Oot3dComposition == nullptr) throw std::runtime_error("OoT3D KOR adapter: no composition to tell its draws");
@@ -43,6 +52,10 @@ public:
     mComposition->SetCode(kOot3dKorPicaComposition);
     mPages.SetUiScopes(mComposition);
     mSceneView = &setup.SceneView;
+    mFreeCamera = setup.FreeCamera;
+#if defined(TRIAEVUM_DEVELOPER_TOOLS)
+    if (setup.DevWarpCode != nullptr) *setup.DevWarpCode = kOot3dKorDevWarp;
+#endif
     auto &hooks = setup.BlockEntryHooks;
     hooks.insert(hooks.end(), {kOot3dKorMtx44Frustum, kOot3dKorFileSelectUpdate});
     const auto composition = kOot3dKorPicaComposition.HookPcs();
@@ -105,6 +118,20 @@ public:
   }
 
   std::optional<uint32_t> GameModeAddress() const override { return kOot3dKorGameMode; }
+
+  // EUR's events: Link losing health, and landing after a fast fall.
+  std::vector<ThreeDsRecomp::Input::RumblePulse> RumblePulses(oot3d::recomp::a32::MemoryBus &memory,
+                                                              bool enabled) override {
+    if (!enabled || mSceneView == nullptr) {
+      mRumble.Reset();
+      return {};
+    }
+    Oot3dRumbleSample sample;
+    (void)ReadOot3dRumbleSample(memory, mSceneView->Stats().LastPlayStateAddress, &sample, kOot3dKorSaveContext);
+    std::vector<ThreeDsRecomp::Input::RumblePulse> pulses;
+    for (const auto &event : mRumble.Observe(sample)) pulses.push_back(Oot3dRumblePulse(event));
+    return pulses;
+  }
 
   // The file select asks the system keyboard for the name.
   std::string_view DefaultPlayerName() const override { return "\xEB\xA7\x81\xED\x81\xAC"; } // 링크
@@ -253,7 +280,8 @@ public:
             session.mComposition->ObserveBlockEntry(pc, state, memory);
           if (std::find(std::begin(kTopScreenUpdatePcs), std::end(kTopScreenUpdatePcs), pc) !=
               std::end(kTopScreenUpdatePcs))
-            return session.mTopScreenUpdate && session.mTopScreenUpdate(pc, state, result);
+            return session.mTopScreenUpdate ? session.mTopScreenUpdate(pc, state, result)
+                                            : session.UpdatePhotoCamera(pc, state, memory, result);
           // SingleScreen's options for play itself: places of their own.
           if (session.mGameplay && session.mGameplay->ShouldObserve(pc))
             return session.mGameplay->Execute(pc, state, result, nullptr);
@@ -271,6 +299,17 @@ public:
   }
 
 private:
+  // Photo mode's free camera without the TopScreen interface, which otherwise
+  // has it beside its own camera.
+  bool UpdatePhotoCamera(uint32_t pc, oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::MemoryBus &memory,
+                         oot3d::recomp::a32::ExecutionResult *result) const {
+    if (pc != kOot3dKorTopScreenHud.Camera.Update || !mFreeCamera ||
+        !ApplyOot3dFreeCameraView(*mFreeCamera, memory, state.r[0], state.r[1]))
+      return false;
+    state.r[15] = state.r[14];
+    *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[14], oot3d::recomp::a32::FallbackReason::None, pc};
+    return true;
+  }
   // The choice between the game and its Master Quest, from its panels' coming
   // to their leaving.
   static bool VersionChoiceShown(oot3d::recomp::a32::MemoryBus &memory) {
@@ -320,6 +359,8 @@ private:
 
   Oot3dNativePicaCompositionTracker *mComposition = nullptr;
   NativeA32SceneViewProbe *mSceneView = nullptr;
+  std::shared_ptr<DevFreeCamera> mFreeCamera;
+  Oot3dRumbleEventTracker mRumble;
   NativeA32Memory *mMemory = nullptr;
   std::vector<uint32_t> mReturnPcs;
   Oot3dKorTopScreenPages mPages;

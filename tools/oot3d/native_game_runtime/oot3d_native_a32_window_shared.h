@@ -657,7 +657,6 @@ struct NativeCandidateDispatchState {
   // Developer free camera (inactive unless F1 > Dev Tools turns it on).
   std::shared_ptr<Oot3dNativeGame::DevFreeCamera> DevFreeCamera =
       std::make_shared<Oot3dNativeGame::DevFreeCamera>();
-  bool DevFreeCameraReported = false;
   Oot3dNativeGame::TopScreenCameraFovOwnership TopScreenCameraFov;
   Oot3dNativeGame::NativeFreeCameraInputAccumulator TopScreenCameraInput;
   Oot3dNativeGame::TopScreenExtendedInputFrame TopScreenInput;

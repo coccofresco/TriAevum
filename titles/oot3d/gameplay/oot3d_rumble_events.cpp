@@ -9,14 +9,14 @@
 namespace Oot3dNativeGame {
 
 bool ReadOot3dRumbleSample(oot3d::recomp::a32::MemoryBus &memory, uint32_t playState,
-                           Oot3dRumbleSample *sample) {
+                           Oot3dRumbleSample *sample, uint32_t saveContext) {
   if (sample == nullptr) return false;
   *sample = {};
   if (playState == 0U) return false;
   uint32_t gameMode = 0U, player = 0U, velocityY = 0U;
   uint16_t health = 0U, scene = 0U, actorId = 0U, flags = 0U;
-  if (!memory.Read32(kOot3dRumbleSaveContext + kOot3dRumbleSaveGameMode, &gameMode) || gameMode != 0U ||
-      !memory.Read16(kOot3dRumbleSaveContext + kOot3dRumbleSaveHealth, &health) ||
+  if (!memory.Read32(saveContext + kOot3dRumbleSaveGameMode, &gameMode) || gameMode != 0U ||
+      !memory.Read16(saveContext + kOot3dRumbleSaveHealth, &health) ||
       !memory.Read16(playState + kOot3dRumblePlayScene, &scene) ||
       !memory.Read32(playState + kOot3dRumblePlayPlayerHead, &player) || player == 0U ||
       !memory.Read16(player + kOot3dRumbleActorId, &actorId) || actorId != 0U ||

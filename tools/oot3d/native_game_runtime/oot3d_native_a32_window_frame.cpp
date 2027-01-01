@@ -1,5 +1,6 @@
 // Native A32 window session: one frame of the loop and the renderer-side work it schedules.
 #include "oot3d_native_a32_window_session.h"
+#include "oot3d_dev_free_camera_guest.h"
 #include "oot3d_overlay_acceptance_driver.h"
 #include "fast/extension/visual_clock.h"
 #include "fast/extension/presentation_freeze.h"
@@ -1324,6 +1325,12 @@ bool NativeA32WindowSession::UpdateTitleTopScreen(uint32_t pc, oot3d::recomp::a3
     titleViewAngle.reset();
     return false;
   }
+  // Photo mode's free camera takes the main camera's update, the interface
+  // shown or not.
+  if (pc == hud.Camera.Update && dispatch.DevFreeCamera != nullptr &&
+      dispatch.TopScreenCamera.Phase == Oot3dNativeGame::TopScreenCameraGuestPhase::Idle &&
+      Oot3dNativeGame::ApplyOot3dFreeCameraView(*dispatch.DevFreeCamera, memory, state.r[0], state.r[1]))
+    return branch(state.r[14]);
   if (!TitleTopScreenHudShown()) {
     if (pc == hud.Camera.Update) ReleaseTitleFreeCamera(dispatch);
     return false;
@@ -1923,7 +1930,7 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
   // F1 > Dev Tools warps run at the same guest-frame boundary as the
   // structural scenarios, through the same native transition request.
   if (devWarp != nullptr) {
-    if (devWarpGuest == nullptr) devWarpGuest = Oot3dNativeGame::MakeDevWarpProcessGuest(process);
+    if (devWarpGuest == nullptr) devWarpGuest = Oot3dNativeGame::MakeDevWarpProcessGuest(process, devWarpCode);
     devWarp->Advance(*devWarpGuest, sceneViewProbe.Stats().LastPlayStateAddress, frameCount);
     UpdateDevFreeCameraTour(frameCount);
     if (devLab) UpdateDevLab(frameCount);
@@ -3745,7 +3752,7 @@ void NativeA32WindowSession::UpdateDevFreeCamera(Oot3dNativeGame::NativeA32Input
   }
 #if defined(TRIAEVUM_DEVELOPER_TOOLS)
   if (!productOwns && devToolsTitle) {
-    if (!devWarpGuest) devWarpGuest = Oot3dNativeGame::MakeDevWarpProcessGuest(*processStorage);
+    if (!devWarpGuest) devWarpGuest = Oot3dNativeGame::MakeDevWarpProcessGuest(*processStorage, devWarpCode);
     const bool owns = devToolsTitle->CameraOwnsInput(*devWarpGuest);
     if (!owns && devFreeCameraOwnedInput) freeCamera.ResetToGame();
     devFreeCameraOwnedInput = owns;

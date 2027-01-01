@@ -62,6 +62,11 @@ Against the EUR code.bin 391 of 397 entrance references match; the six others
 are debug scenes OOT3D numbers differently (SRD Map, Treasure Chest Warp,
 Hyrule Garden Game).
 
+The Korean card has the tab too. Its table is at `0x005518F8` with the same rows
+up to 1584; it and the routines a warp calls are named in
+`titles/oot3d_kor/adapter/oot3d_kor_dev_warp.h`. The save and play fields lie at
+the same offsets in both, so `DevWarpGuestCode` is all that differs.
+
 ## Respawn fields
 
 OOT3D keeps the N64 respawn state 0x188 bytes further than the N64
@@ -103,7 +108,7 @@ night), written atomically; a read or write error is shown in the tab.
 
 ## Verification
 
-`oot3d_dev_warp_tests` (fake guest, 32 checks): catalog against the table
+`oot3d_dev_warp_tests` (fake guest, 32 checks for each card): catalog against the table
 (grottos with their way back), scene and vanilla warps (age on load, time kept
 or set, respawn flag cleared), the warp point's DOWN row and flag and the void
 damage cancelled once, a `useSceneEntrance` point, the grotto's RETURN row,

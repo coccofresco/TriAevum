@@ -20,6 +20,7 @@ from pathlib import Path
 RECIPE = Path(__file__).with_name("supported_revision.json")
 RECIPES = "recipes/oot3d.json"
 CATALOG = "recipes/precompiled-titles.json"
+SHARED_PREPARATION = ("shader_preparation", "device_pipeline_preparation", "renderer_shader_preparation")
 
 
 def record(root: Path, relative: str) -> dict:
@@ -74,9 +75,13 @@ def register(package: Path, plugin: Path, runtime: Path, translator: str, commit
 
     bound = record(package, executable)
     catalog = rebind_runtime(catalog, bound)
-    # The renderer's own shaders are the runtime's, not a title's. The packaged
-    # guest shaders and precomputed tables are the EUR card's and are not bound.
-    donor = next(item for item in catalog["titles"] if item.get("renderer_shader_preparation"))
+    # The renderer's own shaders are the runtime's, not a title's, and the card
+    # draws with the EUR card's programs, so the packaged guest shaders and the
+    # pipelines prepared from them are its own too. The precomputed tables name
+    # the EUR card's RomFS and are not bound: Forge makes this card's.
+    donor = next(item for item in catalog["titles"]
+                 if item["recipe"] != recipe["id"] and item.get("renderer_shader_preparation"))
+    prepared = {key: donor[key] for key in SHARED_PREPARATION if donor.get(key)}
     upsert(catalog["titles"], "recipe", {
         "recipe": recipe["id"],
         "abi_version": 2,
@@ -86,7 +91,7 @@ def register(package: Path, plugin: Path, runtime: Path, translator: str, commit
         "inputs": recipe["inputs"],
         "data_compatibility": recipe["data_compatibility"],
         "plugin": record(package, module),
-        "renderer_shader_preparation": donor["renderer_shader_preparation"],
+        **prepared,
     })
     upsert(recipes["recipes"], "id", recipe)
     write_json(package / RECIPES, recipes)

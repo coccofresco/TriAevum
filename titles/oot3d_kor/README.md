@@ -93,8 +93,19 @@ illumination works too, where the build offers it: it is experimental and withhe
 from releases (`THREE_DS_RECOMP_OFFER_EXPERIMENTAL_GI`,
 `docs/TRIAEVUM_SCREEN_SPACE_GI.md`).
 
-Not ported: rumble, the European adapter's developer tools, and a prepared guest
-shader pack (shaders are prepared as they appear).
+The controller rumbles for the same two events as on the European card, a loss of
+health and a hard landing (`titles/oot3d/gameplay/oot3d_rumble_events.h`), off by
+default. Builds with `TRIAEVUM_DEVELOPER_TOOLS` have its developer tools: the
+warps call this card's own transition code at the addresses of
+`adapter/oot3d_kor_dev_warp.h`, and the free camera, which photo mode uses in
+every build, works with both interfaces.
+
+The card draws with the European card's programs, so `forge/register_title.py`
+binds the packaged guest shaders and pipeline recipes to it and Forge prepares
+them before the first start. In 25 places the pack held every shader of the
+game's own; what it lacked were the variants the graphics effects add, which it
+lacks for the European card as well. The precomputed light tables name the
+European RomFS and stay unbound: Forge makes this card's.
 
 ## Building the module
 
