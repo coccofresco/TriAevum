@@ -67,7 +67,8 @@ class UiTexturePackTests(unittest.TestCase):
         named = set(re.findall(r'"([0-9A-Z_]+)"', body))
         catalogued = {Path(name).parts[1] for name in VANILLA_UI_HUD.members if len(Path(name).parts) == 3}
         self.assertEqual(catalogued, set(LANGUAGE_FOLDERS))
-        self.assertEqual(named - {"09_EU_DUTCH"}, set(LANGUAGE_FOLDERS))
+        # The pack has no Dutch and no Korean folder; the runtime skips a folder that is not there.
+        self.assertEqual(named - {"09_EU_DUTCH", "12_KR_KOREAN"}, set(LANGUAGE_FOLDERS))
 
     def test_archive_extracts_only_the_catalogued_textures(self):
         directory = extract_archive(self.archive, self.data, self.contract, self.pack)

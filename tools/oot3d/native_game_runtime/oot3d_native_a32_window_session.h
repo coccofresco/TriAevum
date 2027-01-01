@@ -272,6 +272,24 @@ private:
   // One iteration of the frame loop; false when the frame closed the window.
   bool RunFrame();
   // The phases of one guest refresh inside RunFrame() (oot3d_native_a32_window_frame.cpp).
+  bool ResolveTouchInputEnabled();
+  // The TopScreen HUD of a title that keeps its lower screen is drawn: it has
+  // one, and the player has not asked for the lower screen in play instead.
+  [[nodiscard]] bool TitleTopScreenHudShown() const noexcept {
+    return titleTopScreenHud != nullptr && lowerScreenSize == Oot3dNativeGame::LowerScreenSize::Hidden;
+  }
+  // That HUD's buttons without a 3DS button of their own (ZR, ZL and the
+  // D-pad's actions) as touches of the lower screen they stand for.
+  Oot3dNativeGame::TopScreenDpadActionState
+  RouteTitleTopScreenHudInput(Oot3dNativeGame::NativeA32InputFrame &inputFrame);
+  // What that HUD's shortcuts do besides touches: equipment and direct items.
+  void ApplyTitleTopScreenHudActions(const Oot3dNativeGame::TopScreenDpadActionState &actions);
+  // That interface's part of the game's own code (TitleSession::TopScreenUpdate):
+  // the item of a slot, the camera, and the update of the interface.
+  bool UpdateTitleTopScreen(uint32_t pc, oot3d::recomp::a32::GuestState &state,
+                            oot3d::recomp::a32::ExecutionResult *result);
+  bool UpdateTitleTopScreenHud(oot3d::recomp::a32::GuestState &state,
+                               oot3d::recomp::a32::ExecutionResult *result);
   bool SampleGuestRefreshInput(
       const uint32_t &guestRefreshIndex,
       bool &nativeFrontendTouchEnabled,
@@ -330,7 +348,8 @@ private:
 
   // The former locals, in declaration order: construction (in Setup()), lifetime and destruction order are
   // those of the function.
-  const Oot3dNativeGameLaunch &launch;
+  // The session's own copy: Setup settles what the title decides (UiProfile).
+  Oot3dNativeGameLaunch launch;
   std::shared_ptr<Oot3dNativeGame::TopScreenUiConfigRuntime> topScreenConfigRuntime{};
   std::shared_ptr<Oot3dNativeGame::NativeControlConfigRuntime> controlConfigRuntime{};
   Oot3dNativeGame::TopScreenUiConfig activeTopScreenConfig{};
@@ -343,6 +362,7 @@ private:
 #if defined(TRIAEVUM_DEVELOPER_TOOLS)
   // F1 > Dev Tools warping (developer builds only).
   std::shared_ptr<Oot3dNativeGame::DevWarpTitleAbi> devToolsTitle;
+  Oot3dNativeGame::DevWarpGuestCode devWarpCode;
   // TRIAEVUM_SURFACE_TRACE: a surface-lighting trace requested at a host frame.
   std::string devSurfaceTracePath;
   uint32_t devSurfaceTraceFrame = 0;
@@ -638,6 +658,27 @@ private:
   std::vector<Oot3dNativeGame::Oot3dPicaDrawSubmission> drainedDraws;
   bool quickSaveKeyWasDown = false;
   bool quickLoadKeyWasDown = false;
+  // The lower screen of a title that keeps it: the size the player chose (F3)
+  // and where this frame shows it.
+  bool lowerScreenKeyWasDown = false;
+  bool scriptedLowerScreenHeld = false;  // timeline host key "lower_screen" edge
+  Oot3dNativeGame::LowerScreenSize lowerScreenSize = Oot3dNativeGame::LowerScreenSize::Small;
+  Oot3dNativeGame::LowerScreenPlacement lowerScreen{};
+  // The title's place for the TopScreen HUD, when the launch asks for it.
+  const Oot3dNativeGame::TitleTopScreenHud *titleTopScreenHud = nullptr;
+  // Its START, which opens the last page, and the refreshes the touch of that
+  // page's tab still lasts.
+  Oot3dNativeGame::TopScreenStartRoutingState titleTopScreenHudStart;
+  uint32_t titleTopScreenHudTabRefreshes = 0U;
+  // The refreshes the B that START closes a page with still lasts.
+  uint32_t titleTopScreenHudCloseRefreshes = 0U;
+  // Whether a page of it has the description of the item under the cursor over it.
+  bool titleTopScreenHudDescription = false;
+  // The angle of the view while its projection is built from the scaled one.
+  std::optional<uint32_t> titleViewAngle;
+  // The game's registers while a sound of the HUD is played from its update.
+  std::optional<oot3d::recomp::a32::GuestState> titleTopScreenHudSoundCaller;
+  uint32_t nativeGameModeAddress = kNativeGameMode;
   bool automatedStateSaved = false;
   bool automatedStateSaveFailed = false;
   // The settings block of the --load-state file, for --convert-state.

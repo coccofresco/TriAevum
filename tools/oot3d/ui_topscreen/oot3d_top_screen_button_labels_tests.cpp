@@ -301,19 +301,20 @@ void TestPauseAndOcarinaIdentify() {
     Require(!IdentifyTopScreenHudLabel(primitive), "a song box quad that is not a note");
 }
 
-void TestStaffNotes() {
+// `context` and what a later compilation has inserted in it, or EUR's.
+void TestStaffNotes(std::uint32_t context, std::uint32_t inserted) {
   // A message context with three drawn notes (X, A, Y), a hidden note, a
   // text element and a note of another window's models; read without
   // writing.
   NativeA32Memory memory;
   std::string error;
-  Require(memory.MapRegion({"staff-context", 0x005C0000U, 0x4000U, true, false, {}}, &error) &&
+  Require(memory.MapRegion({"staff-context", 0x005C0000U, 0x10000U, true, false, {}}, &error) &&
               memory.MapRegion({"staff-heap", 0x08000000U, 0x40000U, true, false, {}}, &error),
           "map the message context");
-  constexpr std::uint32_t context = kTopScreenMessageContext;
-  Require(memory.Write8(context + 0x0CU, 1U) && memory.Write8(context + 0xF38U, 6U) &&
+  const std::uint32_t drawn = context + inserted;
+  Require(memory.Write8(context + 0x0CU, 1U) && memory.Write8(drawn + 0xF38U, 6U) &&
               memory.Write8(context + 0x0DU, 1U) && memory.Write8(context + 0x0EU, 1U) &&
-              memory.Write8(context + 0x48U, 1U),
+              memory.Write8(drawn + 0x48U, 1U),
           "open the window");
   const auto writeFloats = [&](std::uint32_t address, const std::vector<float> &values) {
     std::vector<std::uint8_t> bytes(values.size() * 4U);
@@ -323,7 +324,7 @@ void TestStaffNotes() {
   // The text and note models, each with its visible byte at +0x390.
   for (std::uint32_t model = 0x6AU; model <= 0x9AU; ++model) {
     const std::uint32_t state = 0x08010000U + model * 0x400U;
-    Require(memory.Write32(context + 0x168U + model * 4U, state) && memory.Write8(state + 0x390U, 1U),
+    Require(memory.Write32(drawn + 0x168U + model * 4U, state) && memory.Write8(state + 0x390U, 1U),
             "seed a model");
   }
   struct Element {
@@ -332,17 +333,17 @@ void TestStaffNotes() {
     float X, Y, Scale, Alpha;
   };
   const std::vector<Element> elements{
-      {150U, 0x99U, context + 0x168U, true, 130.0F, 202.0F, 1.0F, 1.0F},  // X
-      {151U, 0x9AU, context + 0x168U, true, 154.0F, 193.0F, 1.0F, 0.5F},  // A, fading
-      {152U, 0x98U, context + 0x168U, true, 178.0F, 207.0F, 1.25F, 1.0F}, // Y, larger
-      {153U, 0x96U, context + 0x168U, false, 202.0F, 193.0F, 1.0F, 1.0F}, // hidden
-      {100U, 0x6EU, context + 0x168U, true, 124.0F, 171.0F, 1.0F, 1.0F},  // text
+      {150U, 0x99U, drawn + 0x168U, true, 130.0F, 202.0F, 1.0F, 1.0F},  // X
+      {151U, 0x9AU, drawn + 0x168U, true, 154.0F, 193.0F, 1.0F, 0.5F},  // A, fading
+      {152U, 0x98U, drawn + 0x168U, true, 178.0F, 207.0F, 1.25F, 1.0F}, // Y, larger
+      {153U, 0x96U, drawn + 0x168U, false, 202.0F, 193.0F, 1.0F, 1.0F}, // hidden
+      {100U, 0x6EU, drawn + 0x168U, true, 124.0F, 171.0F, 1.0F, 1.0F},  // text
       {154U, 0x97U, 0x005C3000U, true, 226.0F, 193.0F, 1.0F, 1.0F},       // other models
   };
   for (const auto &element : elements) {
     const std::uint32_t address = 0x08000000U + element.Index * 0xD0U;
     const std::uint32_t renderer = 0x08020000U + element.Index * 0x100U;
-    Require(memory.Write32(context + 0x568U + element.Index * 4U, address) &&
+    Require(memory.Write32(drawn + 0x568U + element.Index * 4U, address) &&
                 memory.Write32(address + 0x04U, element.Models) && memory.Write32(address + 0x64U, renderer) &&
                 memory.Write32(address + 0x78U, element.Model) &&
                 memory.Write8(address + 0x6DU, element.Visible ? 1U : 0U) && memory.Write32(address + 0xB0U, 4U),
@@ -350,10 +351,10 @@ void TestStaffNotes() {
     writeFloats(renderer + 0x0CU, {element.Scale, 0, 0, element.X, 0, element.Scale, 0, element.Y, 0, 0, 1, -0.01F});
     writeFloats(renderer + 0xF0U, {1.0F, 0.98F, 0.89F, element.Alpha});
   }
-  std::vector<std::uint8_t> before(0x40000U), after(0x40000U), contextBefore(0x4000U), contextAfter(0x4000U);
+  std::vector<std::uint8_t> before(0x40000U), after(0x40000U), contextBefore(0x10000U), contextAfter(0x10000U);
   Require(memory.ReadBytes(0x08000000U, before) && memory.ReadBytes(0x005C0000U, contextBefore), "snapshot");
   std::vector<TopScreenHudLabelSlot> notes;
-  Require(ReadTopScreenOcarinaStaffNotes(memory, &notes, &error), "read the staff");
+  Require(ReadTopScreenOcarinaStaffNotes(memory, &notes, &error, context, inserted), "read the staff");
   Require(notes.size() == 3U, "the three drawn notes only");
   Require(notes[0].Button == TopScreenHudButton::X && Near(notes[0].CenterX, 130.0F) &&
               Near(notes[0].CenterY, 202.0F) && Near(notes[0].Height, 15.5F) && Near(notes[0].Color.alpha, 1.0F) &&
@@ -366,14 +367,14 @@ void TestStaffNotes() {
           "reading the staff changed guest memory");
   // The window's own gates: a state that draws nothing, elements not drawn.
   for (const std::uint8_t state : {0U, 1U, 14U, 15U}) {
-    Require(memory.Write8(context + 0xF38U, state), "state");
-    Require(ReadTopScreenOcarinaStaffNotes(memory, &notes, &error) && notes.empty(), "a window state without notes");
+    Require(memory.Write8(drawn + 0xF38U, state), "state");
+    Require(ReadTopScreenOcarinaStaffNotes(memory, &notes, &error, context, inserted) && notes.empty(), "a window state without notes");
   }
-  Require(memory.Write8(context + 0xF38U, 6U) && memory.Write8(context + 0x48U, 0U), "hide the elements");
-  Require(ReadTopScreenOcarinaStaffNotes(memory, &notes, &error) && notes.empty(), "elements not drawn");
+  Require(memory.Write8(drawn + 0xF38U, 6U) && memory.Write8(drawn + 0x48U, 0U), "hide the elements");
+  Require(ReadTopScreenOcarinaStaffNotes(memory, &notes, &error, context, inserted) && notes.empty(), "elements not drawn");
   // Unmapped context: an error, never a guess.
   NativeA32Memory empty;
-  Require(!ReadTopScreenOcarinaStaffNotes(empty, &notes, &error), "an unmapped message context");
+  Require(!ReadTopScreenOcarinaStaffNotes(empty, &notes, &error, context, inserted), "an unmapped message context");
 
   // The staff's glyphs go last, over the native notes, with their identity.
   std::vector<oot3d::ui::UiPrimitive> list{Label(0x005D2078U, 2U, "band", {40.0F, 168.0F, 320.0F, 40.0F})};
@@ -491,7 +492,8 @@ void RunTopScreenButtonLabelsTests() {
   TestActionLetter();
   TestReplace();
   TestPauseAndOcarinaIdentify();
-  TestStaffNotes();
+  TestStaffNotes(kTopScreenMessageContext, 0U);
+  TestStaffNotes(0x005C8D68U, 0x10U);  // OoT3D KOR's
   TestItemsPageLabels();
   TestSetting();
 }

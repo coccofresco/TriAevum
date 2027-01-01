@@ -3,6 +3,7 @@
 #include "fast/renderer3ds/pica_light_binding.h"
 #include "fast/renderer3ds/pica_scene_light_continuity.h"
 #include "oot3d_native_a32_light_selection.h"
+#include "oot3d_native_scene_code.h"
 #include "oot3d_native_static_emitters.h"
 #include "oot3d_native_room_shadow_shell.h"
 #include <atomic>
@@ -19,11 +20,40 @@ struct GuestState;
 
 namespace Oot3dNativeGame {
 
-// EUR revision 0. The point/directional sites are the accepted native record
-// writes, after distance/capacity selection; observing them avoids reproducing
-// selection with host floating-point arithmetic. No guest code is replaced.
-inline constexpr std::array kNativeA32LightingHookPcs{ 0x00213DFCU, 0x00253A74U, 0x002CF63CU, 0x0035BFB4U, 0x0035BBE0U,
-                                                       0x00340F44U, 0x00310F7CU, 0x0033D174U, 0x0033D14CU };
+// Where the title binds its lights to its models. The point/directional sites
+// are the accepted native record writes, after distance/capacity selection;
+// observing them avoids reproducing selection with host floating-point
+// arithmetic. No guest code is replaced. The defaults are EUR revision 0.
+struct NativeA32LightingCode {
+    // r0 is the Lights; the accepted LightInfo and the record it goes into are
+    // in the registers named here.
+    uint32_t PointAccepted = 0x00213DFCU;
+    uint8_t PointSourceRegister = 1;
+    uint8_t PointRecordRegister = 2;
+    uint32_t DirectionalAccepted = 0x00253A74U;
+    uint8_t DirectionalSourceRegister = 1;
+    uint8_t DirectionalRecordRegister = 2;
+    // Lights emptied: the ones in r1, and the ones just taken from the
+    // graphics context in r1 (the caller's own BL target).
+    uint32_t LightsReset = 0x002CF63CU;
+    uint32_t LightsAllocate = 0x0035BFB4U;
+    // Lights bound to the render state in r1, and the ambient light alone.
+    uint32_t BindLights = 0x0035BBE0U;
+    uint32_t BindAmbient = 0x00340F44U;
+    // The render state in r1 copied to the one in r0; a light's colours and
+    // its direction set (state r0, light r1), the latter from BindLights with
+    // the record in r5 and its Lights in r6.
+    uint32_t StateCopy = 0x00310F7CU;
+    uint32_t SetLightColors = 0x0033D174U;
+    uint32_t SetLightDirection = 0x0033D14CU;
+    uint32_t BoundDirectionReturn = 0x0035BEE8U;
+    Oot3dSceneCode Scene;
+
+    [[nodiscard]] constexpr std::array<uint32_t, 9> HookPcs() const {
+        return { PointAccepted, DirectionalAccepted, LightsReset, LightsAllocate, BindLights,
+                 BindAmbient, StateCopy, SetLightColors, SetLightDirection };
+    }
+};
 
 // The native environment's light state for one guest frame (EUR, read at
 // the start of Gameplay_Draw, after Environment_Update).
@@ -58,11 +88,13 @@ struct NativeSceneLightTraceRecord {
 
 class NativeA32LightingProbe {
   public:
+    void SetCode(const NativeA32LightingCode& code) { mCode = code; }
     void ObserveBlockEntry(uint32_t pc, const oot3d::recomp::a32::GuestState& state,
                            oot3d::recomp::a32::MemoryBus& memory);
     [[nodiscard]] Fast::Renderer3ds::PicaNativeLightBinding
     CaptureRenderer(uint32_t renderer, oot3d::recomp::a32::MemoryBus& memory) const;
-    [[nodiscard]] static std::optional<std::array<float, 16>> CaptureWorldToView(oot3d::recomp::a32::MemoryBus& memory);
+    [[nodiscard]] static std::optional<std::array<float, 16>> CaptureWorldToView(
+        oot3d::recomp::a32::MemoryBus& memory, const Oot3dSceneCode& code = kOot3dEurSceneCode);
     void CaptureSceneLights(uint32_t playState, oot3d::recomp::a32::MemoryBus& memory);
     void SetRoomShadowShellsEnabled(bool enabled);
     void Reset() noexcept;
@@ -87,6 +119,7 @@ class NativeA32LightingProbe {
     void ContinueSceneLights(Fast::Renderer3ds::PicaSceneDirectionalLights& lights, uint32_t playState,
                              const std::optional<NativeEnvironmentState>& environment);
 
+    NativeA32LightingCode mCode;
     std::unordered_map<uint32_t, BoundLights> mBoundLights;
     std::unordered_map<uint32_t, Fast::Renderer3ds::PicaNativeLightBinding> mRenderStates;
     std::shared_ptr<const Fast::Renderer3ds::PicaScenePointLights> mScenePoints;

@@ -106,13 +106,26 @@ constexpr uint32_t kAptGlanceParameterResponse = 0x000E0104U;
 constexpr uint32_t kAptSetScreenCapPostPermissionRequest = 0x00550040U;
 constexpr uint32_t kAptSetScreenCapPostPermissionResponse = 0x00550040U;
 constexpr uint32_t kAptGetScreenCapPostPermissionRequest = 0x00560000U;
+// The share of the system core (processor 1) the application may use, in
+// percent: r1 = 1, r2 = percent. OoT3D KOR asks for 30 before it starts a
+// thread there; EUR and MM3D never do.
+constexpr uint32_t kAptSetAppCpuTimeLimitRequest = 0x004F0080U;
+constexpr uint32_t kAptSetAppCpuTimeLimitResponse = 0x004F0040U;
 constexpr uint32_t kAptGetScreenCapPostPermissionResponse = 0x00560080U;
 constexpr uint32_t kAptAppletUtilityRequest = 0x004B00C2U;
 constexpr uint32_t kAptAppletUtilityResponse = 0x004B0082U;
+// Title ID, media type, registered, loaded and attributes of an applet.
+constexpr uint32_t kAptGetAppletInfoRequest = 0x00060040U;
+constexpr uint32_t kAptGetAppletInfoResponse = 0x000601C0U;
 constexpr uint32_t kAptIsRegisteredRequest = 0x00090040U;
 constexpr uint32_t kAptIsRegisteredResponse = 0x00090080U;
 constexpr uint32_t kAptSendParameterRequest = 0x000C0104U;
 constexpr uint32_t kAptSendParameterResponse = 0x000C0040U;
+// OoT3D KOR loads the keyboard ahead of its name entry and may cancel it.
+constexpr uint32_t kAptPreloadLibraryAppletRequest = 0x00160040U;
+constexpr uint32_t kAptPreloadLibraryAppletResponse = 0x00160040U;
+constexpr uint32_t kAptCancelLibraryAppletRequest = 0x003B0040U;
+constexpr uint32_t kAptCancelLibraryAppletResponse = 0x003B0040U;
 constexpr uint32_t kAptPrepareToStartLibraryAppletRequest = 0x00180040U;
 constexpr uint32_t kAptPrepareToStartLibraryAppletResponse = 0x00180040U;
 constexpr uint32_t kAptStartLibraryAppletRequest = 0x001E0084U;

@@ -45,7 +45,8 @@ void NativeA32WindowSession::RestoreSavestateTiming(const Oot3dNativeGame::Nativ
 void NativeA32WindowSession::RestoreSavestateTopScreenTemporalState(const Oot3dNativeGame::NativeA32SavestateRuntimeState &runtime) {
   auto &uiLifecycleBridge = *uiLifecycleBridgeStorage;
   if (launch.UiProfile !=
-      Oot3dNativeGame::Oot3dUiProfile::TopScreen) {
+          Oot3dNativeGame::Oot3dUiProfile::TopScreen &&
+      titleTopScreenHud == nullptr) {
     return;
   }
   if (!runtime.TopScreenTemporalStateAvailable ||
@@ -59,6 +60,8 @@ void NativeA32WindowSession::RestoreSavestateTopScreenTemporalState(const Oot3dN
     uiLifecycleBridge.TopScreenPauseProjection().AlternatePage =
         activeTopScreenConfig.MinimapVisible;
   }
+  // The rest belongs to the pause pages on the upper screen.
+  if (titleTopScreenHud != nullptr) return;
   widescreenProjection.TopScreenPausePageRedrawActive =
       state.PausePageRedrawActive;
   widescreenProjection.TopScreenPausePageRedraw.DelayCalls =
@@ -273,7 +276,7 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   // HUD button labels cleared for a draw (the next draw clears them again).
   if (wideItemsStorage) wideItemsStorage->RestoreHiddenItemsLabels();
   // Host-owned continuation registers must never escape into a standalone savestate.
-  if (ocarinaText.Pending()) return SaveStateOutcome::Deferred;
+  if (ocarinaText.Pending() || titleTopScreenHudSoundCaller.has_value()) return SaveStateOutcome::Deferred;
   if (pauseTransactionStorage->NeedsExecution()) return SaveStateOutcome::Deferred;
   if (systemPageStorage->Pending() || widescreenProjection.PendingTopScreenPauseChildRestore.has_value())
     return SaveStateOutcome::Deferred;
@@ -304,7 +307,8 @@ NativeA32WindowSession::SaveState(const std::filesystem::path &path, bool withSe
   topScreenState.ProjectionAvailable = true;
   topScreenState.Projection = uiLifecycleBridge.TopScreenPauseProjection();
   topScreenState.ProfileActive =
-      launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen;
+      launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen ||
+      titleTopScreenHud != nullptr;
   topScreenState.PausePageRedrawActive =
       widescreenProjection.TopScreenPausePageRedrawActive;
   topScreenState.PausePageRedrawDelayCalls =
@@ -513,6 +517,12 @@ bool NativeA32WindowSession::LoadState(const std::filesystem::path &path,
   nativeCandidateDispatch.PreviousTopScreenButtons = 0U;
   nativeCandidateDispatch.StartButtonLatch = {};
   nativeCandidateDispatch.TopScreenStartRouting = {};
+  titleTopScreenHudStart = {};
+  titleTopScreenHudTabRefreshes = 0U;
+  titleTopScreenHudCloseRefreshes = 0U;
+  titleTopScreenHudDescription = false;
+  titleTopScreenHudSoundCaller.reset();
+  titleViewAngle.reset();
   nativeCandidateDispatch.TopScreenVersionChoiceReveal = {};
   nativeCandidateDispatch.TopScreenPauseSystemOpen = {};
   nativeCandidateDispatch.TopScreenViewportDrawPhase = 0U;

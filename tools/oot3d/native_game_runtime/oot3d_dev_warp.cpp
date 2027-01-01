@@ -16,22 +16,21 @@
 namespace Oot3dNativeGame {
 namespace {
 
-// SaveContext (code.bin data): the first fields keep the N64 layout.
-constexpr uint32_t kSaveContext = 0x00587958U;
-constexpr uint32_t kSaveEntrance = kSaveContext + 0x00U;     // s32, Save_GetEntranceIndex
-constexpr uint32_t kSaveAge = kSaveContext + 0x04U;          // s32: 0 adult, 1 child
-constexpr uint32_t kSaveCutscene = kSaveContext + 0x08U;     // s32
-constexpr uint32_t kSaveDayTime = kSaveContext + 0x0CU;      // u16
-constexpr uint32_t kSaveGameMode = kSaveContext + 0x14E4U;   // s32, 0 = normal gameplay
-constexpr uint32_t kSaveHealth = kSaveContext + 0x44U;       // s16 (log only)
+// SaveContext (DevWarpGuestCode): the first fields keep the N64 layout.
+constexpr uint32_t kSaveEntrance = 0x00U;     // s32, Save_GetEntranceIndex
+constexpr uint32_t kSaveAge = 0x04U;          // s32: 0 adult, 1 child
+constexpr uint32_t kSaveCutscene = 0x08U;     // s32
+constexpr uint32_t kSaveDayTime = 0x0CU;      // u16
+constexpr uint32_t kSaveGameMode = 0x14E4U;   // s32, 0 = normal gameplay
+constexpr uint32_t kSaveHealth = 0x44U;       // s16 (log only)
 // The N64 respawn state, 0x188 further than the N64 SaveContext (gameMode
 // 0x135C/0x14E4): Gameplay_SetupRespawnPoint (0x0036C494) writes the
 // RespawnData rows at +0x14F0 (0x1C each: pos, yaw +0x0C, playerParams +0x0E,
 // entranceIndex +0x10, roomIndex +0x12, data +0x13), Gameplay_TriggerVoidOut
 // (0x0036EBDC) sets respawnFlag +0x14EC to 1 and requests the DOWN row's
 // entrance, the grotto exit (0x0033DE98) requests the RETURN row's.
-constexpr uint32_t kSaveRespawnFlag = kSaveContext + 0x14ECU;  // s32
-constexpr uint32_t kSaveRespawn = kSaveContext + 0x14F0U;
+constexpr uint32_t kSaveRespawnFlag = 0x14ECU;  // s32
+constexpr uint32_t kSaveRespawn = 0x14F0U;
 constexpr uint32_t kRespawnSize = 0x1CU;
 constexpr uint32_t kRespawnDown = 0U;
 constexpr uint32_t kRespawnReturn = 1U;
@@ -57,8 +56,8 @@ constexpr uint32_t kPlayPlayerHead = OOT3D_ACTOR_CONTEXT_PLAY_OFFSET +
                                      offsetof(Oot3dActorListEntry, head);
 constexpr uint32_t kActorWorldPosition = 0x28U;
 constexpr uint32_t kActorShapeYaw = 0xBEU;
-// code.bin's global entrance table: 4-byte rows, scene id then spawn.
-constexpr uint32_t kEntranceTable = 0x00543BB8U;
+// code.bin's global entrance table: the rows every region has alike (KOR's has
+// one more).
 constexpr uint32_t kEntranceCount = 1586U;
 constexpr uint64_t kArrivalTimeoutFrames = 900U;
 constexpr uint32_t kReportFrames = 90U;
@@ -87,8 +86,9 @@ std::string Hex4(uint32_t value) {
 
 } // namespace
 
-DevWarpRuntime::DevWarpRuntime(std::filesystem::path storage, std::shared_ptr<DevWarpTitleAbi> title)
-    : mTitle(std::move(title)), mStorage(std::move(storage)) { Load(); }
+DevWarpRuntime::DevWarpRuntime(std::filesystem::path storage, std::shared_ptr<DevWarpTitleAbi> title,
+                               const DevWarpGuestCode &code)
+    : mTitle(std::move(title)), mCode(code), mStorage(std::move(storage)) { Load(); }
 
 DevWarpStatus DevWarpRuntime::Status() const {
   std::scoped_lock lock(mMutex);
@@ -367,9 +367,11 @@ bool DevWarpRuntime::Observe(DevWarpGuest &guest, uint32_t playState, int16_t *p
   int32_t gameMode = 0;
   observation.PlayState = playState != 0U;
   mPlayerActor = 0U;
-  if (!ReadValue(guest, kSaveEntrance, observation.Entrance) || !ReadValue(guest, kSaveAge, observation.Age) ||
-      !ReadValue(guest, kSaveCutscene, cutscene) || !ReadValue(guest, kSaveDayTime, observation.DayTime) ||
-      !ReadValue(guest, kSaveGameMode, gameMode)) {
+  const uint32_t save = mCode.SaveContext;
+  if (!ReadValue(guest, save + kSaveEntrance, observation.Entrance) ||
+      !ReadValue(guest, save + kSaveAge, observation.Age) || !ReadValue(guest, save + kSaveCutscene, cutscene) ||
+      !ReadValue(guest, save + kSaveDayTime, observation.DayTime) ||
+      !ReadValue(guest, save + kSaveGameMode, gameMode)) {
     mStatus.Observation = observation;
     return false;
   }
@@ -408,7 +410,7 @@ bool DevWarpRuntime::ReadEntranceTable(DevWarpGuest &guest) {
     return mStatus.EntranceTableRead;
   }
   std::vector<uint8_t> bytes(kEntranceCount * 4U);
-  if (!guest.Read(kEntranceTable, bytes)) return false;
+  if (!guest.Read(mCode.EntranceTable, bytes)) return false;
   // Row 0 is the Deku Tree entrance: scene 0, spawn 0. Anything else means
   // this is not the table the catalog was checked against.
   if (bytes[0] != 0U || bytes[1] != 0U) return false;
@@ -425,6 +427,7 @@ bool DevWarpRuntime::Apply(DevWarpGuest &guest, uint32_t playState, const Reques
     if (error != nullptr) *error = what;
     return false;
   };
+  const uint32_t save = mCode.SaveContext;
   if (mTitle) {
     if (request.Type == Kind::Grotto) return fail("This title has no OoT grotto ABI");
     if (request.Night.has_value()) return fail("this title's time of day is an arrival option");
@@ -446,11 +449,11 @@ bool DevWarpRuntime::Apply(DevWarpGuest &guest, uint32_t playState, const Reques
   // Day 0x8000 (noon), night 0x0000 (midnight); the scene's environment
   // derives the night state from the time when it initializes.
   if (request.Night.has_value() &&
-      !WriteValue(guest, kSaveDayTime, static_cast<uint16_t>(*request.Night ? 0x0000U : 0x8000U)))
+      !WriteValue(guest, save + kSaveDayTime, static_cast<uint16_t>(*request.Night ? 0x0000U : 0x8000U)))
     return fail("cannot write the time of day");
   const auto writeRow = [&](uint32_t mode, uint16_t entrance, uint8_t room, const float (&position)[3],
                             std::optional<int16_t> yaw, int16_t playerParams) {
-    const uint32_t row = kSaveRespawn + mode * kRespawnSize;
+    const uint32_t row = save + kSaveRespawn + mode * kRespawnSize;
     bool ok = true;
     for (uint32_t axis = 0; axis < 3U; ++axis) ok = ok && WriteValue(guest, row + axis * 4U, position[axis]);
     if (yaw.has_value()) ok = ok && WriteValue(guest, row + kRespawnYaw, *yaw);
@@ -463,10 +466,10 @@ bool DevWarpRuntime::Apply(DevWarpGuest &guest, uint32_t playState, const Reques
     // 0xDFF, respawnFlag 1); with useSceneEntrance the entrance's own spawn.
     const auto &point = request.Point;
     if (point.UseSceneEntrance) {
-      if (!WriteValue(guest, kSaveRespawnFlag, int32_t{0})) return fail("cannot write the respawn flag");
+      if (!WriteValue(guest, save + kSaveRespawnFlag, int32_t{0})) return fail("cannot write the respawn flag");
     } else if (!writeRow(kRespawnDown, request.Entrance, static_cast<uint8_t>(point.RoomNum), point.Position,
                          point.RotY, static_cast<int16_t>(0x0DFF)) ||
-               !WriteValue(guest, kSaveRespawnFlag, int32_t{1})) {
+               !WriteValue(guest, save + kSaveRespawnFlag, int32_t{1})) {
       return fail("cannot write the respawn point");
     }
   } else if (request.Type == Kind::Grotto) {
@@ -476,10 +479,10 @@ bool DevWarpRuntime::Apply(DevWarpGuest &guest, uint32_t playState, const Reques
     const auto &grotto = request.Grotto;
     if (!writeRow(kRespawnReturn, grotto.ReturnEntrance, static_cast<uint8_t>(grotto.ReturnRoom),
                   grotto.ReturnPosition, std::nullopt, static_cast<int16_t>(0x04FF)) ||
-        !WriteValue(guest, kSaveRespawn + kRespawnReturn * kRespawnSize + kRespawnData, grotto.Data) ||
-        !WriteValue(guest, kSaveRespawnFlag, int32_t{0}))
+        !WriteValue(guest, save + kSaveRespawn + kRespawnReturn * kRespawnSize + kRespawnData, grotto.Data) ||
+        !WriteValue(guest, save + kSaveRespawnFlag, int32_t{0}))
       return fail("cannot write the grotto return point");
-  } else if (!WriteValue(guest, kSaveRespawnFlag, int32_t{0})) {
+  } else if (!WriteValue(guest, save + kSaveRespawnFlag, int32_t{0})) {
     return fail("cannot write the respawn flag");
   }
   bool accepted = false;
@@ -513,9 +516,10 @@ void DevWarpRuntime::Report(DevWarpGuest &guest, const char *event, uint64_t gue
   int32_t nightWord = 0;
   int32_t respawnFlag = 0;
   int8_t voidDamage = 0;
-  ReadValue(guest, kSaveHealth, health);
-  ReadValue(guest, kSaveContext + 0x10U, nightWord);
-  ReadValue(guest, kSaveRespawnFlag, respawnFlag);
+  const uint32_t save = mCode.SaveContext;
+  ReadValue(guest, save + kSaveHealth, health);
+  ReadValue(guest, save + 0x10U, nightWord);
+  ReadValue(guest, save + kSaveRespawnFlag, respawnFlag);
   if (mPlayerActor != 0U) ReadValue(guest, mPlayerActor + kPlayerVoidDamage, voidDamage);
   const auto &o = mStatus.Observation;
   std::fprintf(stderr,

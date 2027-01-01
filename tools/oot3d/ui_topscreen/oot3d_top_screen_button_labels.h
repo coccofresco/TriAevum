@@ -116,9 +116,12 @@ bool ReadTopScreenActionLetter(NativeA32Memory &memory, std::uint32_t renderBuff
 // order: nothing while the message window does not draw them. Exposed for
 // tests with any message context address.
 inline constexpr std::uint32_t kTopScreenMessageContext = 0x005C1878U;
+// `inserted`: the bytes a later compilation has more in front of the context's
+// draw elements (its +0x44) than EUR.
 bool ReadTopScreenOcarinaStaffNotes(NativeA32Memory &memory, std::vector<TopScreenHudLabelSlot> *notes,
                                     std::string *error = nullptr,
-                                    std::uint32_t messageContext = kTopScreenMessageContext);
+                                    std::uint32_t messageContext = kTopScreenMessageContext,
+                                    std::uint32_t inserted = 0U);
 
 // The native Items page's slot labels as drawn (read only): the label model
 // of its state (0x005066F8 + 0x30), quads whose UVs are the X / Y / I / II

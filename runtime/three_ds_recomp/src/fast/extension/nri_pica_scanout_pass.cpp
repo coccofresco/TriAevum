@@ -400,8 +400,9 @@ bool NriPicaScanoutPass::Execute(
             *command,
             desc.OffscreenTarget
                 ? *mImpl->OffscreenPipeline
-                : (desc.Overlay ? *mImpl->OverlayPipeline
-                                : *mImpl->BasePipeline));
+                : (desc.Overlay && !desc.OpaqueOverlay
+                       ? *mImpl->OverlayPipeline
+                       : *mImpl->BasePipeline));
         const nri::SetDescriptorSetDesc setDesc{
             0, set, nri::BindPoint::GRAPHICS};
         mImpl->Core->CmdSetDescriptorSet(*command, setDesc);

@@ -21,8 +21,6 @@ constexpr std::uint32_t kOwnedEquipment = 0x00587A0EU;
 constexpr std::uint32_t kItemSlotTable = 0x0053CC00U;
 constexpr std::uint32_t kInventoryItems = 0x005879E4U;
 constexpr std::uint32_t kItemActionTable = 0x004DBD9AU;
-constexpr std::uint32_t kPlayerSetEquipmentData = 0x0034913CU;
-constexpr std::uint32_t kPlayerPlaySfx = 0x0036F59CU;
 constexpr std::uint32_t kEquipmentChangeSfx = 0x01000036U;
 constexpr std::uint32_t kBoomerangSlotOffset = 0x52U;
 constexpr std::uint32_t kSlingshotSlotOffset = 0x4AU;
@@ -50,15 +48,15 @@ bool ReadDirectItemAvailability(NativeA32Memory &memory,
   *available = false;
   *itemAction = 0U;
   std::uint8_t slot = 0U;
-  if (!memory.Read8(kItemSlotTable + slotOffset, &slot) ||
-      !memory.Read8(kItemActionTable + expectedItem, itemAction)) {
+  if (!memory.Read8(TopScreenGuestAddress(kItemSlotTable + slotOffset), &slot) ||
+      !memory.Read8(TopScreenGuestAddress(kItemActionTable + expectedItem), itemAction)) {
     return false;
   }
   if (slot > 0x17U) {
     return true;
   }
   std::uint8_t inventoryItem = 0U;
-  if (!memory.Read8(kInventoryItems + slot, &inventoryItem)) {
+  if (!memory.Read8(TopScreenGuestAddress(kInventoryItems + slot), &inventoryItem)) {
     return false;
   }
   *available = inventoryItem == expectedItem;
@@ -79,12 +77,13 @@ bool ReadActionState(NativeA32Memory &memory,
   std::uint16_t ownedEquipment = 0U;
   std::uint16_t equippedEquipment = 0U;
   std::uint32_t pauseState = 0U;
-  if (!memory.Read32(kPauseRoot + 0x0CU, &snapshot->PlayState) ||
-      !memory.Read32(kPauseState, &pauseState) ||
-      !memory.Read32(kSaveContext + 0x04U, &age) ||
-      !memory.Read16(kSaveContext + 0x44U, &health) ||
-      !memory.Read16(kOwnedEquipment, &ownedEquipment) ||
-      !memory.Read16(kSaveContext + 0x8AU, &equippedEquipment)) {
+  const std::uint32_t save = TopScreenGuestAddress(kSaveContext);
+  if (!memory.Read32(TopScreenGuestAddress(kPauseRoot + 0x0CU), &snapshot->PlayState) ||
+      !memory.Read32(TopScreenGuestAddress(kPauseState), &pauseState) ||
+      !memory.Read32(save + 0x04U, &age) ||
+      !memory.Read16(save + 0x44U, &health) ||
+      !memory.Read16(TopScreenGuestAddress(kOwnedEquipment), &ownedEquipment) ||
+      !memory.Read16(save + 0x8AU, &equippedEquipment)) {
     SetError(error, "cannot read native TopScreen gameplay action state");
     return false;
   }
@@ -123,7 +122,7 @@ bool ReadActionState(NativeA32Memory &memory,
   if (!memory.Read8(snapshot->Player + 0x12BCU, &cutsceneAction) ||
       !memory.Read8(snapshot->Player + 0x1A9U, &heldItemAction) ||
       !memory.Read8(snapshot->Player + 0x1ACU, &itemAction) ||
-      !memory.Read8(kSaveContext + 0x89U, &transientItemAction)) {
+      !memory.Read8(save + 0x89U, &transientItemAction)) {
     SetError(error, "cannot read native TopScreen Player action gates");
     return false;
   }
@@ -157,7 +156,8 @@ bool ReadActionState(NativeA32Memory &memory,
 bool InvokeChangeEquipment(NativeA32Process &process,
                            const oot3d::ui::ChangeEquipmentRequest &request,
                            std::uint32_t directCallReturnAddress,
-                           std::string *error) {
+                           std::string *error,
+                           std::uint32_t entry) {
   const auto *contract = oot3d::ui::FindOot3dNativeUiActionContract(
       oot3d::ui::UiNativeActionKind::ChangeEquipment);
   if (contract == nullptr ||
@@ -169,7 +169,7 @@ bool InvokeChangeEquipment(NativeA32Process &process,
   const std::array<std::uint32_t, 2> arguments{
       static_cast<std::uint32_t>(request.equipment_type),
       static_cast<std::uint32_t>(request.value)};
-  return process.InvokeFunction(contract->guest_entry, arguments,
+  return process.InvokeFunction(entry != 0U ? entry : contract->guest_entry, arguments,
                                 directCallReturnAddress, error);
 }
 
@@ -223,7 +223,8 @@ bool ConsumeTopScreenGameplayActions(
     NativeA32Process &process, const TopScreenDpadActionState &actions,
     bool ordinaryItemActivated, std::uint32_t directCallReturnAddress,
     TopScreenGameplayActionConsumerRuntime *runtime,
-    TopScreenGameplayActionConsumerStats *stats, std::string *error) {
+    TopScreenGameplayActionConsumerStats *stats, std::string *error,
+    const TopScreenGameplayActionCode &code) {
   if (runtime == nullptr) {
     SetError(error, "TopScreen gameplay action runtime is null");
     return false;
@@ -254,21 +255,22 @@ bool ConsumeTopScreenGameplayActions(
       actions, snapshot.DirectItem, runtime->DirectItem);
 
   auto &memory = process.Memory();
+  const std::uint32_t save = TopScreenGuestAddress(kSaveContext);
   std::uint32_t playerStateFlags2 = 0U;
   if (equipmentPlan.ChangeEquipment.has_value() &&
       (!memory.IsWritable(snapshot.Player + 0x172CU, sizeof(std::uint32_t)) ||
        !memory.IsWritable(snapshot.Player + 0x1714U, sizeof(std::uint32_t)) ||
        !memory.Read32(snapshot.Player + 0x1714U, &playerStateFlags2) ||
        (equipmentPlan.SwordButtonItem.has_value() &&
-        !memory.IsWritable(kSaveContext + 0x80U, sizeof(std::uint8_t))))) {
+        !memory.IsWritable(save + 0x80U, sizeof(std::uint8_t))))) {
     SetError(error, "cannot preflight native TopScreen equipment transaction");
     return false;
   }
   if ((directItemPlan.TransientItemAction.has_value() &&
-       !memory.IsWritable(kSaveContext + 0x89U, sizeof(std::uint8_t))) ||
+       !memory.IsWritable(save + 0x89U, sizeof(std::uint8_t))) ||
       (directItemPlan.TriggerPlayerItemUse &&
-       (!memory.IsWritable(snapshot.Player + 0x29E4U, sizeof(std::uint32_t)) ||
-        !memory.IsWritable(snapshot.Player + 0x29E8U,
+       (!memory.IsWritable(snapshot.Player + code.PlayerUsedSlot, sizeof(std::uint32_t)) ||
+        !memory.IsWritable(snapshot.Player + code.PlayerUsesSlot,
                            sizeof(std::uint32_t))))) {
     SetError(error, "cannot preflight native TopScreen direct-item action");
     return false;
@@ -276,12 +278,12 @@ bool ConsumeTopScreenGameplayActions(
 
   if (equipmentPlan.ChangeEquipment.has_value()) {
     if (!InvokeChangeEquipment(process, *equipmentPlan.ChangeEquipment,
-                               directCallReturnAddress, error)) {
+                               directCallReturnAddress, error, code.ChangeEquipment)) {
       return false;
     }
     ++localStats.EquipmentChanges;
     if (equipmentPlan.SwordButtonItem.has_value() &&
-        !memory.Write8(kSaveContext + 0x80U, *equipmentPlan.SwordButtonItem)) {
+        !memory.Write8(save + 0x80U, *equipmentPlan.SwordButtonItem)) {
       SetError(error, "cannot update native sword button item");
       return false;
     }
@@ -291,13 +293,13 @@ bool ConsumeTopScreenGameplayActions(
     }
     const std::array<std::uint32_t, 2> refreshArguments{snapshot.PlayState,
                                                         snapshot.Player};
-    if (!process.InvokeFunction(kPlayerSetEquipmentData, refreshArguments,
+    if (!process.InvokeFunction(code.PlayerSetEquipmentData, refreshArguments,
                                 directCallReturnAddress, error)) {
       return false;
     }
     const std::array<std::uint32_t, 2> soundArguments{snapshot.Player,
                                                       kEquipmentChangeSfx};
-    if (!process.InvokeFunction(kPlayerPlaySfx, soundArguments,
+    if (!process.InvokeFunction(code.PlayerPlaySfx, soundArguments,
                                 directCallReturnAddress, error)) {
       return false;
     }
@@ -309,7 +311,7 @@ bool ConsumeTopScreenGameplayActions(
   }
 
   if (directItemPlan.TransientItemAction.has_value()) {
-    if (!memory.Write8(kSaveContext + 0x89U,
+    if (!memory.Write8(save + 0x89U,
                        *directItemPlan.TransientItemAction)) {
       SetError(error, "cannot update native TopScreen direct-item action");
       return false;
@@ -321,8 +323,8 @@ bool ConsumeTopScreenGameplayActions(
     }
   }
   if (directItemPlan.TriggerPlayerItemUse) {
-    if (!memory.Write32(snapshot.Player + 0x29E4U, 3U) ||
-        !memory.Write32(snapshot.Player + 0x29E8U, 1U)) {
+    if (!memory.Write32(snapshot.Player + code.PlayerUsedSlot, 3U) ||
+        !memory.Write32(snapshot.Player + code.PlayerUsesSlot, 1U)) {
       SetError(error, "cannot trigger native TopScreen direct-item action");
       return false;
     }

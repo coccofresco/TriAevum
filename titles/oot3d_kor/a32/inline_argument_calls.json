@@ -1,0 +1,13 @@
+{
+  "format": "a32_inline_argument_calls_v1",
+  "title": "oot3d_kor",
+  "image": "KOR CTR-P-AQEK code.bin, sha256 d3c92811d47bee5fc8f9676c465bf33c563de337f892260cb94d454b851b5b8e",
+  "callees": [
+    {
+      "entry": "0x002C4410",
+      "guard_word": "0xE49E4004",
+      "inline_words": 1,
+      "meaning": "RVCT single-precision compare helper (MM3D's 0x001D8764): 'ldr r4, [lr], #4' reads a flags word placed right after each BL and returns through the advanced LR. Callers: 0x262874 (float to unsigned 64-bit) and 0x2C980C (float to signed 64-bit)."
+    }
+  ]
+}

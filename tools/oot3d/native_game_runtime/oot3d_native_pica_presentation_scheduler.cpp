@@ -445,6 +445,26 @@ bool Oot3dPicaPresentationScheduler::PresentExisting(
   return true;
 }
 
+bool Oot3dPicaPresentationScheduler::PresentExistingInset(
+    Oot3d::Renderer::PicaRenderBackend &backend,
+    const Oot3dPicaDisplayTransferSubmission &transfer,
+    uint64_t renderTargetNamespace, const std::array<float, 4> &inset,
+    std::string *error) {
+  OptionalTimer timer(mTimings.Enabled, mTimings.PresentExistingSeconds);
+  if (!HasSnapshot(transfer, renderTargetNamespace)) {
+    SetError(error, "PICA display snapshot has not been executed");
+    return false;
+  }
+  if (!SubmitOot3dPicaVulkanDisplayTransfer(
+          backend, transfer, true, error, renderTargetNamespace, false,
+          Oot3d::Renderer::PicaPresentationMode::Inset, inset)) {
+    return false;
+  }
+  ++mStats.PresentedTransfers;
+  ++mStats.ReusedSnapshots;
+  return true;
+}
+
 bool Oot3dPicaPresentationScheduler::HasSnapshot(
     const Oot3dPicaDisplayTransferSubmission &transfer,
     uint64_t renderTargetNamespace) const {

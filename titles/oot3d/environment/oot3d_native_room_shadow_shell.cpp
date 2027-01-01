@@ -376,10 +376,11 @@ std::optional<SceneEnvironmentGroup> ClassifyNativeEnvironmentGroup(
       ? SceneEnvironmentGroup::TimeAtEntry : SceneEnvironmentGroup::TimeFlows;
 }
 std::optional<SceneEnvironmentGroup> CaptureNativeEnvironmentGroup(
-    uint32_t play, oot3d::recomp::a32::MemoryBus& memory, uint64_t* authoredScene) {
+    uint32_t play, oot3d::recomp::a32::MemoryBus& memory, uint64_t* authoredScene,
+    const Oot3dSceneCode& code) {
   if (authoredScene) *authoredScene = 0;
   uint32_t setup = 0, scene = 0;
-  if (!play || play > UINT32_MAX - 0x53DC || !memory.Read32(0x588E40, &setup) ||
+  if (!play || play > UINT32_MAX - 0x53DC || !memory.Read32(code.SaveContextSceneLayer, &setup) ||
       setup > 16 || !memory.Read32(play + 0x110, &scene)) return {};
   if (authoredScene && scene) *authoredScene = (uint64_t(scene) << 8) | setup;
   uint8_t room = 0xFF;
@@ -606,7 +607,8 @@ NativeRoomShadowShells::NativeRoomShadowShells() = default;
 NativeRoomShadowShells::~NativeRoomShadowShells() = default;
 std::shared_ptr<const RoomShadowShellScene> NativeRoomShadowShells::Capture(
     bool enabled, uint64_t scope, std::span<const NativeLoadedRoom> rooms,
-    oot3d::recomp::a32::MemoryBus &memory, uint32_t playState) {
+    oot3d::recomp::a32::MemoryBus &memory, uint32_t playState,
+    const Oot3dSceneCode &code) {
   if (!enabled || rooms.size() > 2)
     return {};
   if (!mImpl && rooms.empty())
@@ -617,7 +619,7 @@ std::shared_ptr<const RoomShadowShellScene> NativeRoomShadowShells::Capture(
   bool setupKnown = !playState;
   if (playState && playState <= UINT32_MAX - 0x110) {
     // EUR selected setup (SaveContext+4e8) and authored scene resource base.
-    setupKnown = memory.Read32(0x588e40, &setup) && setup <= 16;
+    setupKnown = memory.Read32(code.SaveContextSceneLayer, &setup) && setup <= 16;
     (void)memory.Read32(playState + 0x110, &sceneBase);
   }
   const auto sceneHeader =

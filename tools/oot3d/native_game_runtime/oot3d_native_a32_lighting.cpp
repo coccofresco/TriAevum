@@ -20,23 +20,23 @@ namespace {
 using LightSource = Fast::Renderer3ds::PicaNativeLightSource;
 
 // EUR Environment_Update (0045DD50): the environment context is PlayState +
-// 0x3190 and the clock is gSaveContext (00587958) + 0xC. With lightMode
+// 0x3190 and the clock is gSaveContext (EUR 00587958) + 0xC. With lightMode
 // (+0x20) zero and no setting override (+0xA7 == 0xFF) the update derives
 // the first light's direction from the clock (0045E438..0045E4A0: -sin,
 // cos and cos of clock - 0x8000, times 120, 120 and 20, truncated to bytes)
 // and the second light is its negation; otherwise it copies light setting
 // +0xA5, blended from +0xA6 by the weight at +0xC8 while +0xA4 is set.
 constexpr uint32_t kEnvironmentContextOffset = 0x3190U;
-constexpr uint32_t kSaveContextDayTime = 0x00587964U;
 
 std::optional<NativeEnvironmentState> ReadNativeEnvironmentState(uint32_t playState,
-                                                                 oot3d::recomp::a32::MemoryBus& memory) {
+                                                                 oot3d::recomp::a32::MemoryBus& memory,
+                                                                 const Oot3dSceneCode& code) {
     if (playState == 0 || playState > std::numeric_limits<uint32_t>::max() - kEnvironmentContextOffset - 0xCCU)
         return std::nullopt;
     const uint32_t environment = playState + kEnvironmentContextOffset;
     NativeEnvironmentState state;
     uint32_t weight = 0;
-    if (!memory.Read16(playState + 0x104U, &state.Scene) || !memory.Read16(kSaveContextDayTime, &state.DayTime) ||
+    if (!memory.Read16(playState + 0x104U, &state.Scene) || !memory.Read16(code.SaveContextDayTime, &state.DayTime) ||
         !memory.Read8(environment + 0x20U, &state.LightMode) ||
         !memory.Read8(environment + 0xA7U, &state.SettingOverride) ||
         !memory.Read8(environment + 0xA5U, &state.Setting) ||
@@ -65,9 +65,9 @@ bool SceneLightTraceEnabled() {
 // directional records), with whether the records match the clock; and one
 // line per guest frame with the continuous lights published for it.
 void TraceSceneLights(uint64_t frame, uint32_t playState, oot3d::recomp::a32::MemoryBus& memory,
-                      NativeSceneLightTraceRecord& last) {
+                      NativeSceneLightTraceRecord& last, const Oot3dSceneCode& code) {
     if (!SceneLightTraceEnabled()) return;
-    const auto environment = ReadNativeEnvironmentState(playState, memory);
+    const auto environment = ReadNativeEnvironmentState(playState, memory, code);
     if (!environment) return;
     NativeSceneLightTraceRecord record{*environment};
     for (uint32_t i = 0; i < 2U; ++i) {
@@ -199,7 +199,7 @@ void NativeA32LightingProbe::ObserveAssignment(const oot3d::recomp::a32::GuestSt
     // At the native Cmb direction setter's demonstrated callsite, r5 is the
     // selected Light_t and r6 is its Lights owner. Selection (including the
     // >3-light strongest-point branch and its tie behavior) remains native.
-    if (state.r[14] != 0x0035BEE8U)
+    if (state.r[14] != mCode.BoundDirectionReturn)
         return;
     const auto found = mBoundLights.find(state.r[6]);
     if (found == mBoundLights.end())
@@ -219,47 +219,38 @@ void NativeA32LightingProbe::ObserveAssignment(const oot3d::recomp::a32::GuestSt
 
 void NativeA32LightingProbe::ObserveBlockEntry(uint32_t pc, const oot3d::recomp::a32::GuestState& state,
                                                oot3d::recomp::a32::MemoryBus& memory) {
-    switch (pc) {
-        case 0x00213DFCU:
-        case 0x00253A74U:
-            ObserveAcceptedLight(state.r[0], state.r[1], state.r[2], pc == 0x00213DFCU, memory);
-            break;
-        case 0x002CF63CU:
-            if (const auto found = mBoundLights.find(state.r[1]); found != mBoundLights.end())
+    if (pc == mCode.PointAccepted) {
+        ObserveAcceptedLight(state.r[0], state.r[mCode.PointSourceRegister], state.r[mCode.PointRecordRegister], true,
+                             memory);
+    } else if (pc == mCode.DirectionalAccepted) {
+        ObserveAcceptedLight(state.r[0], state.r[mCode.DirectionalSourceRegister],
+                             state.r[mCode.DirectionalRecordRegister], false, memory);
+    } else if (pc == mCode.LightsReset) {
+        if (const auto found = mBoundLights.find(state.r[1]); found != mBoundLights.end())
+            found->second = {};
+    } else if (pc == mCode.LightsAllocate) {
+        uint32_t cursor = 0;
+        if (state.r[1] <= std::numeric_limits<uint32_t>::max() - 0xCU &&
+            memory.Read32(state.r[1] + 0xCU, &cursor) && cursor >= 0x80U) {
+            if (const auto found = mBoundLights.find(cursor - 0x80U); found != mBoundLights.end())
                 found->second = {};
-            break;
-        case 0x0035BFB4U: {
-            uint32_t cursor = 0;
-            if (state.r[1] <= std::numeric_limits<uint32_t>::max() - 0xCU &&
-                memory.Read32(state.r[1] + 0xCU, &cursor) && cursor >= 0x80U) {
-                if (const auto found = mBoundLights.find(cursor - 0x80U); found != mBoundLights.end())
-                    found->second = {};
-            }
-            break;
         }
-        case 0x0035BBE0U:
-        case 0x00340F44U:
-            // The ambient-only owner never binds source directions.
-            if (const auto found = mRenderStates.find(state.r[1]); found != mRenderStates.end())
-                found->second = {};
-            break;
-        case 0x00310F7CU:
-            if (const auto found = mRenderStates.find(state.r[1]); found != mRenderStates.end())
-                mRenderStates[state.r[0]] = found->second;
-            else if (const auto destination = mRenderStates.find(state.r[0]); destination != mRenderStates.end())
-                destination->second = {};
-            break;
-        case 0x0033D174U:
-            if (state.r[1] < 3U) {
-                if (const auto found = mRenderStates.find(state.r[0]); found != mRenderStates.end())
-                    found->second.Sources[state.r[1]] = {};
-            }
-            break;
-        case 0x0033D14CU:
-            ObserveAssignment(state, memory);
-            break;
-        default:
-            break;
+    } else if (pc == mCode.BindLights || pc == mCode.BindAmbient) {
+        // The ambient-only owner never binds source directions.
+        if (const auto found = mRenderStates.find(state.r[1]); found != mRenderStates.end())
+            found->second = {};
+    } else if (pc == mCode.StateCopy) {
+        if (const auto found = mRenderStates.find(state.r[1]); found != mRenderStates.end())
+            mRenderStates[state.r[0]] = found->second;
+        else if (const auto destination = mRenderStates.find(state.r[0]); destination != mRenderStates.end())
+            destination->second = {};
+    } else if (pc == mCode.SetLightColors) {
+        if (state.r[1] < 3U) {
+            if (const auto found = mRenderStates.find(state.r[0]); found != mRenderStates.end())
+                found->second.Sources[state.r[1]] = {};
+        }
+    } else if (pc == mCode.SetLightDirection) {
+        ObserveAssignment(state, memory);
     }
 }
 
@@ -441,7 +432,7 @@ void NativeA32LightingProbe::SetRoomShadowShellsEnabled(bool enabled) {
 
 void NativeA32LightingProbe::CaptureSceneLights(uint32_t playState, oot3d::recomp::a32::MemoryBus& memory) {
     using namespace Fast::Renderer3ds;
-    TraceSceneLights(++mSceneLightFrames, playState, memory, mSceneLightTrace);
+    TraceSceneLights(++mSceneLightFrames, playState, memory, mSceneLightTrace, mCode.Scene);
     PicaSceneDirectionalLights directionals;
     // EUR Gameplay_Init (00449218..00449228) passes PlayState+3190 to
     // Environment_Init, which inserts LightInfo records at +2C and +44.
@@ -478,7 +469,7 @@ void NativeA32LightingProbe::CaptureSceneLights(uint32_t playState, oot3d::recom
             }
         }
     }
-    const auto environment = ReadNativeEnvironmentState(playState, memory);
+    const auto environment = ReadNativeEnvironmentState(playState, memory, mCode.Scene);
     ContinueSceneLights(directionals, playState, environment);
     {
         // Outdoor rooms under fixed light settings (lightMode 1 with a sky,
@@ -488,7 +479,7 @@ void NativeA32LightingProbe::CaptureSceneLights(uint32_t playState, oot3d::recom
         // is the native scene, its PlayState and the authored scene/setup
         // (scene files reuse one load address across scenes).
         uint64_t authored = 0;
-        const auto group = CaptureNativeEnvironmentGroup(playState, memory, &authored);
+        const auto group = CaptureNativeEnvironmentGroup(playState, memory, &authored, mCode.Scene);
         const OutdoorRoomVisit visit{environment ? environment->Scene : uint16_t(0xFFFFU), playState, authored};
         if (visit != mOutdoorRoomVisit) {
             mOutdoorRoomVisit = visit;
@@ -558,7 +549,7 @@ void NativeA32LightingProbe::CaptureSceneLights(uint32_t playState, oot3d::recom
                     memory.Read16(actor + offsetof(Oot3dActor, params), &params)) {
                     PicaScenePointLight light;
                     if (!flame)
-                        CaptureNativeFireEmitters(memory, playState, actor, id, params, candidates);
+                        CaptureNativeFireEmitters(memory, playState, actor, id, params, candidates, mCode.Scene);
                     else if (CaptureFlameEmitter(memory, playState, actor, id, params, light))
                         candidates.push_back(light);
                 }
@@ -567,11 +558,11 @@ void NativeA32LightingProbe::CaptureSceneLights(uint32_t playState, oot3d::recom
         }
     }
     // The architecture's own light, in the rooms the title has loaded.
-    const auto environmentState = ReadNativeEnvironmentState(playState, memory);
+    const auto environmentState = ReadNativeEnvironmentState(playState, memory, mCode.Scene);
     const uint16_t scene = environmentState ? environmentState->Scene : uint16_t{0xFFFFU};
     const bool shellsEnabled = mRoomShellsEnabled.load(std::memory_order_relaxed) && environmentState.has_value();
     mRoomShells = shellsEnabled ? mRoomShellCache.Capture(true, (uint64_t(playState) << 16U) | scene,
-                                                        NativeLoadedRooms(playState, memory), memory, playState) : nullptr;
+                                                        NativeLoadedRooms(playState, memory), memory, playState, mCode.Scene) : nullptr;
     if (!mStaticEmittersResolved) {
         mStaticEmitters = NativeStaticEmitterCatalog::FromEnvironment("oot3d", true);
         mStaticEmittersResolved = true;
@@ -667,7 +658,7 @@ NativeA32LightingProbe::CaptureRenderer(uint32_t renderer, oot3d::recomp::a32::M
         if (const auto found = mRenderStates.find(renderState); found != mRenderStates.end())
             result = found->second;
     }
-    result.WorldToView = CaptureWorldToView(memory);
+    result.WorldToView = CaptureWorldToView(memory, mCode.Scene);
     result.ScenePoints = mScenePoints;
     result.SceneDirectionals = mSceneDirectionals;
     result.Water = mWater;
@@ -675,12 +666,13 @@ NativeA32LightingProbe::CaptureRenderer(uint32_t renderer, oot3d::recomp::a32::M
     return result;
 }
 
-std::optional<std::array<float, 16>> NativeA32LightingProbe::CaptureWorldToView(oot3d::recomp::a32::MemoryBus& memory) {
-    // EUR revision 0: the matrices returned by 00313644 and 00466F3C.
+std::optional<std::array<float, 16>> NativeA32LightingProbe::CaptureWorldToView(oot3d::recomp::a32::MemoryBus& memory,
+                                                                               const Oot3dSceneCode& code) {
+    // The matrices returned by EUR's 00313644 and 00466F3C.
     // CmbRenderState_PrepareLights multiplies post-view * world-to-view;
     // the bone-palette producer uses the same world-to-view for geometry.
     // Capture at packet submission, before another viewport can replace them.
-    constexpr std::array<uint32_t, 2> addresses{ 0x005B5018U, 0x005B5058U };
+    const auto& addresses = code.ViewMatrices;
     std::array<std::array<float, 12>, 2> matrices{};
     for (size_t matrix = 0; matrix < matrices.size(); ++matrix) {
         for (size_t component = 0; component < matrices[matrix].size(); ++component) {

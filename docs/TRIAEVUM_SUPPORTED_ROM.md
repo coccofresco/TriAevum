@@ -13,6 +13,10 @@ See [exact identities, implementation and qualification](TRIAEVUM_CATALOGUE_ROM_
 Alpha.1c also recognizes [equivalent content families](TRIAEVUM_CONTENT_FAMILY_IMPORT.md).
 The older alpha.1b ZIP does not contain the new EUR recipe.
 
+The Korean card (`CTR-P-AQEK`, `000400000008F800`) has a module and an adapter
+of its own in this tree, not in the published packages: see
+[`titles/oot3d_kor`](../titles/oot3d_kor/README.md).
+
 ## European input: catalogue reference
 
 The target is the original European cartridge release, application version 0:

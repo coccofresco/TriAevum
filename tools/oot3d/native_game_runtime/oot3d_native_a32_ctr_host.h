@@ -9,6 +9,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -312,6 +313,8 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     void SetIrExtraHidAttached(bool attached) noexcept;
     // The text the system software keyboard returns (a new file's name).
     void SetSoftwareKeyboardText(std::u16string text);
+    // Asked each time the keyboard opens, in place of a set text.
+    void SetSoftwareKeyboardSource(std::function<std::u16string()> source);
     // Puts the Circle Pad Pro input reports due by the current tick into the
     // ir:USER receive buffer; true when the receive event was signalled.
     bool AdvanceIrToCurrentTick(NativeA32Memory& memory,
@@ -585,6 +588,7 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     // The library applet prepared and not yet started (0: none).
     uint32_t mAptLibraryApplet = 0;
     std::u16string mSoftwareKeyboardText = u"Link";
+    std::function<std::u16string()> mSoftwareKeyboardSource;
     uint32_t mAptScreenCapPostPermission = 0;
     std::vector<uint8_t> mDspComponent;
     uint16_t mDspProgramMask = 0;

@@ -488,7 +488,8 @@ bool SubmitOot3dPicaVulkanDisplayTransfer(
     const Oot3dPicaDisplayTransferSubmission& submission,
     bool present, std::string* error, uint64_t renderTargetNamespace,
     bool materializeGuest,
-    Oot3d::Renderer::PicaPresentationMode presentationMode) {
+    Oot3d::Renderer::PicaPresentationMode presentationMode,
+    const std::array<float, 4>& presentationInset) {
     const auto& transfer = submission.Transfer;
     Oot3d::Renderer::PicaDisplayTransferView view;
     view.CompletionId = submission.CompletionId;
@@ -517,6 +518,7 @@ bool SubmitOot3dPicaVulkanDisplayTransfer(
     view.RenderTargetCapture = submission.RenderTargetCapture;
     view.Present = present;
     view.PresentationMode = presentationMode;
+    view.PresentationInset = presentationInset;
     return renderingApi.SubmitPicaDisplayTransfer(view, error);
 }
 

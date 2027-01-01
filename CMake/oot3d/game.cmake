@@ -249,6 +249,69 @@ if(TRIAEVUM_TITLE_MM3D)
 endif()
 oot3d_target_defaults(triaevum_title_adapter_tests FOLDER Tests)
 
+# A kept lower screen's place over the upper one, and the player's name.
+add_executable(oot3d_native_lower_screen_tests EXCLUDE_FROM_ALL
+    tools/oot3d/native_game_runtime/oot3d_native_lower_screen_tests.cpp)
+oot3d_target_defaults(oot3d_native_lower_screen_tests FOLDER Tests)
+
+# The TopScreen HUD in OoT3D KOR: its addresses, actions and atlas.
+add_executable(oot3d_kor_topscreen_hud_tests EXCLUDE_FROM_ALL
+    titles/oot3d_kor/adapter/oot3d_kor_topscreen_hud_tests.cpp)
+target_include_directories(oot3d_kor_topscreen_hud_tests PRIVATE
+    tools/oot3d/native_game_runtime tools/oot3d/ui_topscreen titles/oot3d/topscreen)
+target_link_libraries(oot3d_kor_topscreen_hud_tests PRIVATE
+    oot3d_ui_topscreen oot3d_native_pica_frontend)
+oot3d_target_defaults(oot3d_kor_topscreen_hud_tests FOLDER Tests)
+
+# OoT3D KOR's pages on the upper screen: which is open and how it is drawn.
+add_executable(oot3d_kor_topscreen_pages_tests EXCLUDE_FROM_ALL
+    titles/oot3d_kor/adapter/oot3d_kor_topscreen_pages.cpp
+    titles/oot3d_kor/adapter/oot3d_kor_topscreen_pages_tests.cpp)
+target_include_directories(oot3d_kor_topscreen_pages_tests PRIVATE
+    tools/oot3d/native_game_runtime tools/oot3d/ui_topscreen titles/oot3d/topscreen)
+target_link_libraries(oot3d_kor_topscreen_pages_tests PRIVATE
+    oot3d_ui_topscreen oot3d_native_pica_composition)
+oot3d_target_defaults(oot3d_kor_topscreen_pages_tests FOLDER Tests)
+
+# OoT3D KOR's addresses in the composition and lighting of the scene effects.
+add_executable(oot3d_kor_scene_code_tests EXCLUDE_FROM_ALL
+    titles/oot3d_kor/adapter/oot3d_kor_scene_code_tests.cpp)
+target_include_directories(oot3d_kor_scene_code_tests PRIVATE
+    tools/oot3d/native_game_runtime tools/oot3d/ui_topscreen titles/oot3d/topscreen)
+target_link_libraries(oot3d_kor_scene_code_tests PRIVATE
+    oot3d_ui_topscreen oot3d_native_pica_composition)
+oot3d_target_defaults(oot3d_kor_scene_code_tests FOLDER Tests)
+
+# Photo mode's free camera in OoT3D's main camera (EUR and KOR).
+add_executable(oot3d_free_camera_tests EXCLUDE_FROM_ALL
+    tools/oot3d/native_game_runtime/oot3d_free_camera_tests.cpp)
+target_include_directories(oot3d_free_camera_tests PRIVATE tools/oot3d/native_game_runtime)
+target_link_libraries(oot3d_free_camera_tests PRIVATE oot3d_native_a32_process)
+oot3d_target_defaults(oot3d_free_camera_tests FOLDER Tests)
+
+# OoT3D KOR's file select on the upper screen, by the EUR profile's code.
+add_executable(oot3d_kor_topscreen_file_select_tests EXCLUDE_FROM_ALL
+    titles/oot3d/topscreen/oot3d_top_screen_reframed_file_select.cpp
+    titles/oot3d_kor/adapter/oot3d_kor_topscreen_file_select_tests.cpp)
+target_include_directories(oot3d_kor_topscreen_file_select_tests PRIVATE
+    tools/oot3d/native_game_runtime tools/oot3d/ui_topscreen titles/oot3d/topscreen)
+target_link_libraries(oot3d_kor_topscreen_file_select_tests PRIVATE
+    oot3d_ui_topscreen oot3d_native_a32_process)
+oot3d_target_defaults(oot3d_kor_topscreen_file_select_tests FOLDER Tests)
+
+# OoT3D KOR's roll dash, aiming reticle and 3D rain, by the EUR profile's code.
+add_executable(oot3d_kor_topscreen_gameplay_tests EXCLUDE_FROM_ALL
+    titles/oot3d/topscreen/oot3d_top_screen_gameplay_runtime.cpp
+    titles/oot3d/topscreen/oot3d_top_screen_link_ext.cpp
+    titles/oot3d/topscreen/oot3d_top_screen_rain_runtime.cpp
+    titles/oot3d/topscreen/oot3d_top_screen_rain_adapter.cpp
+    titles/oot3d_kor/adapter/oot3d_kor_topscreen_gameplay_tests.cpp)
+target_include_directories(oot3d_kor_topscreen_gameplay_tests PRIVATE
+    tools/oot3d/native_game_runtime tools/oot3d/ui_topscreen titles/oot3d/topscreen)
+target_link_libraries(oot3d_kor_topscreen_gameplay_tests PRIVATE
+    oot3d_ui_topscreen oot3d_native_a32_process)
+oot3d_target_defaults(oot3d_kor_topscreen_gameplay_tests FOLDER Tests)
+
 # Whole-AOT observable-exit accounting: exact and lock-free (G2-F5).
 add_executable(triaevum_pc_counter_table_tests EXCLUDE_FROM_ALL
     tools/oot3d/native_game_runtime/triaevum_pc_counter_table_tests.cpp)
@@ -638,6 +701,8 @@ if (TARGET oot3d_native_a32_aot OR TARGET oot3d_native_whole_aot OR
         tools/oot3d/native_game_runtime/oot3d_native_preparation_screen.cpp
         tools/oot3d/native_game_runtime/oot3d_native_render_command_stream.cpp
         tools/oot3d/native_game_runtime/triaevum_title_sessions.cpp
+        titles/oot3d_kor/adapter/oot3d_kor_title_session.cpp
+        titles/oot3d_kor/adapter/oot3d_kor_topscreen_pages.cpp
         titles/oot3d/topscreen/oot3d_top_screen_ocarina_text_runtime.cpp
         titles/oot3d/topscreen/oot3d_top_screen_pause_transaction.cpp
         titles/oot3d/topscreen/oot3d_top_screen_item_description_runtime.cpp
@@ -707,8 +772,9 @@ if (TARGET oot3d_native_a32_aot OR TARGET oot3d_native_whole_aot OR
             "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d/topscreen"
             "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d/gameplay"
             "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d/environment"
+            "${CMAKE_CURRENT_SOURCE_DIR}/titles/oot3d_kor/adapter"
             "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/decomp_support/include")
-        target_link_libraries(oot3d_dev_warp_tests PRIVATE oot3d_native_game_runtime)
+        target_link_libraries(oot3d_dev_warp_tests PRIVATE oot3d_native_game_runtime oot3d_ui_topscreen)
         oot3d_target_defaults(oot3d_dev_warp_tests FOLDER Tests)
         if(TRIAEVUM_TITLE_MM3D)
             add_executable(mm3d_dev_tools_tests EXCLUDE_FROM_ALL

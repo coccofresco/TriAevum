@@ -651,6 +651,7 @@ def _function_closure(
     entry_to_block: dict[int, int],
     blocks: tuple[AotBlock, ...],
     function_entries: set[int],
+    literal_data: Iterable[int] = frozenset(),
 ) -> tuple[
     tuple[int, ...],
     tuple[tuple[int, int], ...],
@@ -711,6 +712,15 @@ def _function_closure(
                 continue
             target_block = entry_to_block.get(edge.target)
             if target_block is None:
+                # A call whose link address is a word of the function's own
+                # literal pool never returns: the compiler emitted no code
+                # after it (abort paths).  Nothing is left untranslated.
+                if (
+                    edge.kind == "resume"
+                    and edge.condition is None
+                    and edge.target in literal_data
+                ):
+                    continue
                 unresolved.add(edge)
                 closed = False
                 continue
@@ -838,7 +848,7 @@ def load_inline_argument_calls(path: Path | None, code: bytes,
 
 # Boundary-audit classifications whose entries become dispatchable block
 # starts (see build_program).  Absent from OoT3D's audit: a no-op there.
-DISPATCH_ENTRY_CLASSES = ("multi_return_slot", "unreferenced_code")
+DISPATCH_ENTRY_CLASSES = ("multi_return_slot", "unreferenced_code", "alternate_entry")
 
 
 def load_thumb_ranges(path: Path | None) -> tuple[tuple[int, int], ...]:
@@ -949,7 +959,8 @@ def build_program(
     }
     # Executable entries the runtime may dispatch although no static edge
     # names them: return slots of a multi-return helper (the callee returns
-    # to BL + 8 + 4 * k) and code no static reference reaches.  They are
+    # to BL + 8 + 4 * k), code no static reference reaches, and a second
+    # entry inside a function that only a stored pointer names.  They are
     # block starts and roots even when linear flow already decodes them.
     dispatch_entries = {
         int(row["entry"], 0)
@@ -1078,7 +1089,7 @@ def build_program(
     for entry in sorted(roots):
         end, name, origin = root_record(entry)
         block_ids, calls, tails, indirect, unresolved, closed = _function_closure(
-            entry, entry_to_block, blocks, function_entries
+            entry, entry_to_block, blocks, function_entries, literal_data
         )
         claimed.update(block_ids)
         closure_records.append(
@@ -1104,7 +1115,7 @@ def build_program(
         entry = blocks[block_id].pc
         function_entries.add(entry)
         block_ids, calls, tails, indirect, unresolved, closed = _function_closure(
-            entry, entry_to_block, blocks, function_entries
+            entry, entry_to_block, blocks, function_entries, literal_data
         )
         if not block_ids:
             block_ids = (block_id,)

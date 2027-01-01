@@ -24,6 +24,18 @@
 
 namespace Oot3dNativeGame {
 
+// Where OoT3D's code.bin has what a warp uses; EUR's by default. The fields of
+// the save context, the PlayState and the actors are the game's in every
+// region.
+struct DevWarpGuestCode {
+  uint32_t SaveContext = 0x00587958U;
+  // The global entrance table: 4-byte rows, scene id then spawn.
+  uint32_t EntranceTable = 0x00543BB8U;
+  // (PlayState, entrance, trigger) -> accepted, and (PlayState).
+  uint32_t RequestTransition = 0x003348E8U;
+  uint32_t PrepareTransitionEffect = 0x0035DA3CU;
+};
+
 // Guest access used by the warp: memory, and the original transition request
 // (request helper plus effect preparation). The window adapts the native
 // process; tests use a fake.
@@ -41,7 +53,7 @@ class NativeA32Process;
 // The window's guest: code.bin's transition request (FUN_003348E8 with
 // trigger 20) and effect preparation (FUN_0035DA3C), the structural
 // scenario contract (docs/OOT3D_STRUCTURAL_SCENARIO_COVERAGE.md).
-std::unique_ptr<DevWarpGuest> MakeDevWarpProcessGuest(NativeA32Process &process);
+std::unique_ptr<DevWarpGuest> MakeDevWarpProcessGuest(NativeA32Process &process, const DevWarpGuestCode &code = {});
 
 // SoH's WarpPoint, persisted with the same fields.
 struct DevWarpPoint {
@@ -160,7 +172,8 @@ class DevWarpRuntime {
  public:
   // `storage` is the JSON file holding the warp points and the screen
   // choices; an empty path keeps them for the session only.
-  explicit DevWarpRuntime(std::filesystem::path storage, std::shared_ptr<DevWarpTitleAbi> title = {});
+  explicit DevWarpRuntime(std::filesystem::path storage, std::shared_ptr<DevWarpTitleAbi> title = {},
+                          const DevWarpGuestCode &code = {});
   [[nodiscard]] bool HasTitleAbi() const { return bool(mTitle); }
   [[nodiscard]] bool CameraAvailable() const { return !mTitle || mTitle->CameraAvailable(); }
   [[nodiscard]] bool PointsAvailable() const { return !mTitle || mTitle->PointsAvailable(); }
@@ -250,6 +263,7 @@ class DevWarpRuntime {
   void SaveLocked();
 
   std::shared_ptr<DevWarpTitleAbi> mTitle;
+  DevWarpGuestCode mCode;
   mutable std::mutex mMutex;
   std::filesystem::path mStorage;
   std::string mStorageError;

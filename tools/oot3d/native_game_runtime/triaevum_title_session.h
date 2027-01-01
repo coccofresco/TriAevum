@@ -11,6 +11,7 @@
 #include "native_scene_environment_state.h"
 #include "native_button_overlay.h"
 #include "oot3d_environment_time.h"
+#include "oot3d_native_lower_screen.h"
 #include "oot3d_static_shadow_actor_catalog.h"
 #include "triaevum_title_adapter.h"
 #include "fast/WindowIcon.h"
@@ -18,6 +19,7 @@
 #include "fast/extension/grass_types.h"
 #include "gameplay_rumble.h"
 #include "triaevum_title_presentation.h"
+#include "a32_runtime.h"
 
 #include <nlohmann/json.hpp>
 
@@ -40,13 +42,16 @@ namespace Oot3dNativeGame {
 
 class DevFreeCamera;
 class DevWarpRuntime;
+struct DevWarpGuestCode;
 class DevWarpTitleAbi;
 class NativeA32Process;
 class NativeA32SceneViewProbe;
+class Oot3dNativePicaCompositionTracker;
 class Oot3dPicaCommandListCompositionProvider;
 struct NativeA32SceneViewSnapshot;
 struct Oot3dPicaViewportState;
 struct SceneEnvironmentProfile;
+struct TitleTopScreenHud;
 
 // The latest perspective frustum a title's builder produced (s0..s5), before
 // the presentation policy widens it.
@@ -70,8 +75,14 @@ struct TitleSessionHookSetup {
   // and the free camera its hooks drive.
   std::shared_ptr<DevWarpTitleAbi> *DevToolsTitle = nullptr;
   std::shared_ptr<DevFreeCamera> FreeCamera;
+  // Developer builds: where a title that is OoT3D at other addresses has what
+  // OoT3D's own warps use (it then needs no guest ABI).
+  DevWarpGuestCode *DevWarpCode = nullptr;
   // Local launcher preparation, never serialized into a game savestate.
   std::filesystem::path MessageEditsPath;
+  // The session's own composition of OoT3D's draws, for a title that is OoT3D
+  // at other addresses (it then keeps no provider of its own).
+  Oot3dNativePicaCompositionTracker *Oot3dComposition = nullptr;
 };
 
 // What the session lends a title at an observed block entry.
@@ -153,7 +164,7 @@ public:
   // preparation behind the persistent pipeline cache
   // (fast/renderer3ds/title_shader_preparation.h). Without them the renderer
   // uses no always-available programs; every program a draw uses is still
-  // compiled when the draw needs it. OoT3D (no session) has them.
+  // compiled when the draw needs it. OoT3D has them, with a session or not.
   [[nodiscard]] virtual bool PreparedShaders() const { return false; }
   // The title's built-in shader packs (a vertex-program family and a
   // fragment-family pack). The window session installs them before the
@@ -162,9 +173,10 @@ public:
   [[nodiscard]] virtual std::span<const unsigned char> BuiltInVertexProgramPack() const { return {}; }
   [[nodiscard]] virtual std::span<const unsigned char> BuiltInFragmentProgramPack() const { return {}; }
   // The title's pipeline cache namespace: its own pipeline cache files in
-  // the renderer cache directory, never another title's (non-empty; lower
-  // case letters, digits, '_' and '-'). OoT3D (no session) keeps the
-  // original file names.
+  // the renderer cache directory, never another title's (lower case letters,
+  // digits, '_' and '-'). OoT3D keeps the original file names: empty, for its
+  // own adapter (no session) and for a session of the same game, which draws
+  // with the same programs.
   [[nodiscard]] virtual std::string_view PipelineCacheNamespace() const = 0;
   // Whether the renderer's opaque depth prepass is on by default for the
   // title (measured per title; TRIAEVUM_DEPTH_PREPASS overrides). OoT3D (no
@@ -196,12 +208,63 @@ public:
   }
 
   // Gameplay rows a title implements outside a mod-owned profile (OoT3D's
-  // TopScreen runtime owns its own); default none, so no row is shown.
+  // TopScreen runtime owns its own); default none, so no row is shown. With a
+  // TopScreen HUD they are that profile's, kept in its file.
   virtual void SetGameplayOptions(const TitleGameplayOptions& options) { (void)options; }
   [[nodiscard]] virtual TitleGameplayOptionSet SupportedGameplayOptions() const { return {}; }
+  // The TopScreen profile is the one that runs, with its HUD: known before the
+  // process image is mounted. `linkAnimations`: SingleScreen's
+  // zelda_link_ext.zar, which the roll dash plays; empty when it is not there.
+  virtual void TopScreenProfileSelected(const std::filesystem::path &linkAnimations) { (void)linkAnimations; }
 
   // Adds the title's block-entry hooks and guest patches.
   virtual void InstallHooks(TitleSessionHookSetup &setup) { (void)setup; }
+  // SaveContext.game_mode of a title built on OoT3D's engine at its own
+  // address; the window session's EUR address when it has none.
+  [[nodiscard]] virtual std::optional<uint32_t> GameModeAddress() const { return std::nullopt; }
+  // The title keeps its interface on the lower screen: the session shows that
+  // screen over the upper one and maps the pointer onto it.
+  [[nodiscard]] virtual bool ShowsLowerScreen() const { return false; }
+  // The name (UTF-8) player_name.txt starts with, for a title that asks for it
+  // through the system software keyboard; none leaves the keyboard's own text.
+  [[nodiscard]] virtual std::string_view DefaultPlayerName() const { return {}; }
+  [[nodiscard]] virtual LowerScreenContent LowerScreen(oot3d::recomp::a32::MemoryBus &memory) const {
+    (void)memory;
+    return LowerScreenContent::None;
+  }
+  // The TopScreen HUD's place in a title that keeps its lower screen; null when
+  // it has none. The TopScreen UI profile then draws that HUD in play.
+  [[nodiscard]] virtual const TitleTopScreenHud *TopScreenHud() const { return nullptr; }
+  // Whether that interface is the one shown (not while the player looks at the
+  // lower screen instead), and whether the item under the cursor of a page is
+  // described over it.
+  virtual void SetTopScreenShown(bool shown, bool description) {
+    (void)shown;
+    (void)description;
+  }
+  // What the interface adds to the title's own code, at the start of a block of
+  // it (`pc`, one of TitleTopScreenHud's: SongText.Update, SlotItem, the
+  // camera's): true with the branch to take. After a call the title comes back
+  // there.
+  using TopScreenUpdate = std::function<bool(uint32_t pc, oot3d::recomp::a32::GuestState &,
+                                             oot3d::recomp::a32::ExecutionResult *)>;
+  virtual void SetTopScreenUpdate(TopScreenUpdate update) { (void)update; }
+  // A page the title then draws on the upper screen itself, at the whole
+  // height, is open; and the last picture has one that ends at the edges of
+  // its 4:3, where the profile's stone borders go.
+  [[nodiscard]] virtual bool TopScreenPageOpen(oot3d::recomp::a32::MemoryBus &memory) const {
+    (void)memory;
+    return false;
+  }
+  [[nodiscard]] virtual bool TopScreenPageEdges() const { return false; }
+  // Of a screen that has its lower one only as a part of the upper: that part,
+  // as the upper screen's viewport (x, y, width, height of 480x400, on its
+  // side), all zeros while there is none. Empty on any other screen.
+  [[nodiscard]] virtual std::optional<std::array<int32_t, 4>>
+  TopScreenLowerViewport(oot3d::recomp::a32::MemoryBus &memory) const {
+    (void)memory;
+    return std::nullopt;
+  }
   // The process image is mounted: checks it and arms the guest patches.
   virtual void ImageMounted(NativeA32Process &process) { (void)process; }
   // Each observed block entry, after the session's own observers.

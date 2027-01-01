@@ -111,6 +111,8 @@ struct InGameMenuOwners {
   // in Controls. Empty for OoT3D (its TopScreen owner has its own rows).
   TitleGameplayOptionSet TitleGameplay{};
   bool NativeButtonOverlay = false;
+  // The title draws TopScreen's HUD alone: only the HUD's own rows.
+  bool TopScreenHudOnly = false;
 };
 
 class InGameMenu {

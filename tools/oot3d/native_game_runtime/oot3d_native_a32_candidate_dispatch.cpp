@@ -1,8 +1,171 @@
 // Per-block native candidates of the A32 window: TopScreen UI source-port blocks and product hooks.
 #include <cstring>
+#include "oot3d_dev_free_camera_guest.h"
 #include "oot3d_native_a32_window_shared.h"
 
 namespace Oot3dA32Window {
+
+// The free camera in place of Camera_Update (r0 = the rotation it returns, r1 =
+// the Camera), one of the game's functions at a time: each returns to its entry.
+bool ExecuteTopScreenFreeCameraUpdate(const Oot3dNativeGame::TopScreenCameraCode &code, uint32_t pc,
+                                      bool enteredAtFunctionEntry, Oot3dNativeGame::NativeA32Memory &memory,
+                                      oot3d::recomp::a32::GuestState &state,
+                                      NativeCandidateDispatchState &dispatch,
+                                      oot3d::recomp::a32::ExecutionResult *result, uint32_t *blocksConsumed) {
+  uint32_t nextPc = 0U;
+  if (!dispatch.TopScreenCamera.Camera.Enabled) {
+    dispatch.TopScreenExtendedCameraActive = false;
+    return false;
+  }
+  const uint32_t cameraStackAddress =
+      enteredAtFunctionEntry ? state.r[13] - 36U : state.r[13];
+  auto branchToNative = [&](uint32_t target, uint32_t argument0,
+                            uint32_t argument1 = 0U,
+                            uint32_t argument2 = 0U,
+                            uint32_t argument3 = 0U) {
+    state.r[0] = argument0;
+    state.r[1] = argument1;
+    state.r[2] = argument2;
+    state.r[3] = argument3;
+    // Return through the real function entry: EUR's 0x002D84C8 is the IPS
+    // patch site but not a materialized AOT block boundary. The staged phase
+    // distinguishes this callback from the initial function invocation.
+    state.r[14] = code.Update;
+    state.r[15] = target;
+    *result = {oot3d::recomp::a32::ExitKind::Branch, target,
+               oot3d::recomp::a32::FallbackReason::None, pc};
+    if (blocksConsumed != nullptr)
+      *blocksConsumed = 1U;
+    return true;
+  };
+  auto finishUpdate = [&]() {
+    const uint32_t stack = dispatch.TopScreenCamera.OriginalStackAddress;
+    for (uint32_t index = 0U; index < 8U; ++index) {
+      if (!memory.Read32(stack + index * 4U, &state.r[4U + index])) {
+        return false;
+      }
+    }
+    if (!memory.Read32(stack + 32U, &nextPc))
+      return false;
+    state.r[13] = stack + 36U;
+    state.r[15] = nextPc;
+    Oot3dNativeGame::ResetTopScreenFreeCameraGuestUpdate(
+        &dispatch.TopScreenCamera);
+    dispatch.TopScreenExtendedCameraActive =
+        dispatch.TopScreenCamera.Camera.Active;
+    *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
+               oot3d::recomp::a32::FallbackReason::None, pc};
+    if (blocksConsumed != nullptr)
+      *blocksConsumed = 1U;
+    return true;
+  };
+
+  switch (dispatch.TopScreenCamera.Phase) {
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::Idle: {
+    ++dispatch.TopScreenCameraUpdateCalls;
+    bool active = false;
+    const auto cameraInput = dispatch.TopScreenCameraInput.Consume();
+    if (!Oot3dNativeGame::BeginTopScreenFreeCameraGuestUpdate(
+            memory, state.r[0], state.r[1], cameraStackAddress,
+            cameraInput.X, cameraInput.Y,
+            cameraInput.Kind ==
+                Oot3dNativeGame::NativeFreeCameraInputKind::Relative,
+            &dispatch.TopScreenCamera, &active)) {
+      return false;
+    }
+    dispatch.TopScreenExtendedCameraActive = active;
+    dispatch.TopScreenCameraActiveCalls += active ? 1U : 0U;
+    if (!active) {
+      // The payload owns Camera_Update only while free-camera
+      // ownership is active. Let the compiled native function run
+      // from its original entry so it retains its optimized region
+      // and executes the original `mov r6, r0` itself.
+      return false;
+    }
+    if (enteredAtFunctionEntry) {
+      // Native 0x002D84C4 is `push {r4-r11, lr}`. The IPS record replaces
+      // the following `mov r6, r0`, but AOT callbacks can only observe the
+      // function's real basic-block entry. Materialize the prologue only
+      // after the typed path has accepted ownership; otherwise returning
+      // false executes the complete original function unchanged.
+      for (uint32_t index = 0U; index < 8U; ++index) {
+        if (!memory.Write32(cameraStackAddress + index * 4U,
+                            state.r[4U + index])) {
+          return false;
+        }
+      }
+      if (!memory.Write32(cameraStackAddress + 32U, state.r[14])) {
+        return false;
+      }
+      state.r[13] = cameraStackAddress;
+    }
+    state.r[13] = dispatch.TopScreenCamera.ScratchAddress;
+    return branchToNative(code.CheckWater,
+                          dispatch.TopScreenCamera.CameraAddress);
+  }
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::Water:
+    if (!Oot3dNativeGame::ApplyTopScreenFreeCameraEnvironment(
+            memory, &dispatch.TopScreenCamera))
+      return false;
+    return branchToNative(code.UpdateInterface,
+                          0U);
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::Interface:
+    if (!Oot3dNativeGame::PrepareTopScreenFreeCameraCollision(
+            memory, &dispatch.TopScreenCamera))
+      return false;
+    if (dispatch.TopScreenCamera.PlayerAddress == 0U) {
+      return finishUpdate();
+    }
+    return branchToNative(code.BgCheckInfo,
+                          dispatch.TopScreenCamera.CameraAddress,
+                          dispatch.TopScreenCamera.ScratchAddress + 0x20U,
+                          dispatch.TopScreenCamera.ScratchAddress + 0x30U);
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::Collision:
+    if (!Oot3dNativeGame::PrepareTopScreenFreeCameraFloorCheck(
+            memory, &dispatch.TopScreenCamera))
+      return false;
+    return branchToNative(
+        code.EntityLineTest,
+        dispatch.TopScreenCamera.GlobalContextAddress + 0xA98U,
+        dispatch.TopScreenCamera.ScratchAddress + 0x20U,
+        dispatch.TopScreenCamera.ScratchAddress + 0x30U,
+        dispatch.TopScreenCamera.ScratchAddress +
+            Oot3dNativeGame::kTopScreenCameraFloorResultOffset);
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::FloorCheck:
+    if (!Oot3dNativeGame::ApplyTopScreenFreeCameraFloorCheck(
+            memory, &dispatch.TopScreenCamera, state.r[0] != 0U) ||
+        !Oot3dNativeGame::CommitTopScreenFreeCameraCollision(
+            memory, &dispatch.TopScreenCamera))
+      return false;
+    return branchToNative(code.QuakeUpdate,
+                          dispatch.TopScreenCamera.CameraAddress,
+                          dispatch.TopScreenCamera.ScratchAddress + 0x60U);
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::Quake: {
+    const bool quakeActive = state.r[0] != 0U;
+    if (!Oot3dNativeGame::ApplyTopScreenFreeCameraQuake(
+            memory, &dispatch.TopScreenCamera, quakeActive)) {
+      return false;
+    }
+    std::uint32_t floorPoly = 0U;
+    std::uint8_t bgId = 0U;
+    if (!memory.Read32(dispatch.TopScreenCamera.PlayerAddress + 0x7CU,
+                       &floorPoly) ||
+        !memory.Read8(dispatch.TopScreenCamera.PlayerAddress + 0x81U, &bgId))
+      return false;
+    return branchToNative(code.GetDataId,
+                          dispatch.TopScreenCamera.GlobalContextAddress +
+                              0xA98U,
+                          floorPoly, bgId);
+  }
+  case Oot3dNativeGame::TopScreenCameraGuestPhase::CameraData:
+    if (!Oot3dNativeGame::ApplyTopScreenFreeCameraData(
+            memory, &dispatch.TopScreenCamera,
+            static_cast<int16_t>(state.r[0])))
+      return false;
+    return finishUpdate();
+  }
+  return false;
+}
 
 namespace {
 
@@ -566,54 +729,14 @@ bool ExecuteTopScreenUiSourcePortBlock(
     // free view (no Link follow, no collision), and returns to the caller.
     if (enteredAtFunctionEntry &&
         dispatch.TopScreenCamera.Phase == Oot3dNativeGame::TopScreenCameraGuestPhase::Idle &&
-        dispatch.DevFreeCamera != nullptr && dispatch.DevFreeCamera->Active()) {
-      const uint32_t out = state.r[0];
-      const uint32_t camera = state.r[1];
-      const auto readVec = [&](uint32_t address, std::array<float, 3> &value) {
-        for (uint32_t axis = 0; axis < 3U; ++axis) {
-          uint32_t bits = 0U;
-          if (!memory.Read32(address + axis * 4U, &bits)) return false;
-          std::memcpy(&value[axis], &bits, sizeof(bits));
-        }
-        return true;
-      };
-      const auto writeVec = [&](uint32_t address, const std::array<float, 3> &value) {
-        for (uint32_t axis = 0; axis < 3U; ++axis) {
-          uint32_t bits = 0U;
-          std::memcpy(&bits, &value[axis], sizeof(bits));
-          if (!memory.Write32(address + axis * 4U, bits)) return false;
-        }
-        return true;
-      };
-      uint32_t play = 0U;
-      std::array<float, 3> gameEye{}, gameAt{};
-      // Camera +0xD4 is its PlayState; the main camera is PlayState +0x364.
-      if (memory.Read32(camera + 0xD4U, &play) && play != 0U && camera == play + 0x364U &&
-          readVec(camera + 0x8CU, gameEye) && readVec(camera + 0x80U, gameAt)) {
-        if (const auto view = dispatch.DevFreeCamera->ResolveView(gameEye, gameAt)) {
-          // Camera at/eye (+0x80/+0x8C/+0xA4) and the PlayState view
-          // (eye +0x1B8, at +0x1C4, up +0x1D0), as the TopScreen camera writes.
-          if (!writeVec(camera + 0x80U, view->At) || !writeVec(camera + 0x8CU, view->Eye) ||
-              !writeVec(camera + 0xA4U, view->Eye) || !writeVec(play + 0x1C4U, view->At) ||
-              !writeVec(play + 0x1B8U, view->Eye) || !writeVec(play + 0x1D0U, {0.0F, 1.0F, 0.0F}) ||
-              !memory.Write16(out, static_cast<uint16_t>(view->Pitch)) ||
-              !memory.Write16(out + 2U, static_cast<uint16_t>(view->Yaw)) ||
-              !memory.Write16(out + 4U, 0U))
-            return false;
-          if (!dispatch.DevFreeCameraReported) {
-            dispatch.DevFreeCameraReported = true;
-            std::fprintf(stderr, "TRIAEVUM_DEV_FREECAM applied camera=0x%08X eye=%.1f,%.1f,%.1f\n", camera,
-                         view->Eye[0], view->Eye[1], view->Eye[2]);
-          }
-          state.r[0] = out;
-          state.r[15] = state.r[14];
-          *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[14],
-                     oot3d::recomp::a32::FallbackReason::None, pc};
-          if (blocksConsumed != nullptr)
-            *blocksConsumed = 1U;
-          return true;
-        }
-      }
+        dispatch.DevFreeCamera != nullptr &&
+        Oot3dNativeGame::ApplyOot3dFreeCameraView(*dispatch.DevFreeCamera, memory, state.r[0], state.r[1])) {
+      state.r[15] = state.r[14];
+      *result = {oot3d::recomp::a32::ExitKind::Branch, state.r[14],
+                 oot3d::recomp::a32::FallbackReason::None, pc};
+      if (blocksConsumed != nullptr)
+        *blocksConsumed = 1U;
+      return true;
     }
     if (enteredAtFunctionEntry &&
         dispatch.TopScreenCamera.Phase ==
@@ -631,157 +754,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
               {play, static_cast<std::int16_t>(cameraSetting),
                static_cast<std::int16_t>(cameraIndex)});
     }
-    if (!dispatch.TopScreenCamera.Camera.Enabled) {
-      dispatch.TopScreenExtendedCameraActive = false;
-      return false;
-    }
-    const uint32_t cameraStackAddress =
-        enteredAtFunctionEntry ? state.r[13] - 36U : state.r[13];
-    auto branchToNative = [&](uint32_t target, uint32_t argument0,
-                              uint32_t argument1 = 0U,
-                              uint32_t argument2 = 0U,
-                              uint32_t argument3 = 0U) {
-      state.r[0] = argument0;
-      state.r[1] = argument1;
-      state.r[2] = argument2;
-      state.r[3] = argument3;
-      // Return through the real function entry: 0x002D84C8 is the IPS patch
-      // site but not a materialized AOT block boundary. The staged phase
-      // distinguishes this callback from the initial function invocation.
-      state.r[14] = kTopScreenCameraUpdateEntry;
-      state.r[15] = target;
-      *result = {oot3d::recomp::a32::ExitKind::Branch, target,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
-      if (blocksConsumed != nullptr)
-        *blocksConsumed = 1U;
-      return true;
-    };
-    auto finishUpdate = [&]() {
-      const uint32_t stack = dispatch.TopScreenCamera.OriginalStackAddress;
-      for (uint32_t index = 0U; index < 8U; ++index) {
-        if (!memory.Read32(stack + index * 4U, &state.r[4U + index])) {
-          return false;
-        }
-      }
-      if (!memory.Read32(stack + 32U, &nextPc))
-        return false;
-      state.r[13] = stack + 36U;
-      state.r[15] = nextPc;
-      Oot3dNativeGame::ResetTopScreenFreeCameraGuestUpdate(
-          &dispatch.TopScreenCamera);
-      dispatch.TopScreenExtendedCameraActive =
-          dispatch.TopScreenCamera.Camera.Active;
-      *result = {oot3d::recomp::a32::ExitKind::Branch, nextPc,
-                 oot3d::recomp::a32::FallbackReason::None, pc};
-      if (blocksConsumed != nullptr)
-        *blocksConsumed = 1U;
-      return true;
-    };
-
-    switch (dispatch.TopScreenCamera.Phase) {
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Idle: {
-      ++dispatch.TopScreenCameraUpdateCalls;
-      bool active = false;
-      const auto cameraInput = dispatch.TopScreenCameraInput.Consume();
-      if (!Oot3dNativeGame::BeginTopScreenFreeCameraGuestUpdate(
-              memory, state.r[0], state.r[1], cameraStackAddress,
-              cameraInput.X, cameraInput.Y,
-              cameraInput.Kind ==
-                  Oot3dNativeGame::NativeFreeCameraInputKind::Relative,
-              &dispatch.TopScreenCamera, &active)) {
-        return false;
-      }
-      dispatch.TopScreenExtendedCameraActive = active;
-      dispatch.TopScreenCameraActiveCalls += active ? 1U : 0U;
-      if (!active) {
-        // The payload owns Camera_Update only while free-camera
-        // ownership is active. Let the compiled native function run
-        // from its original entry so it retains its optimized region
-        // and executes the original `mov r6, r0` itself.
-        return false;
-      }
-      if (enteredAtFunctionEntry) {
-        // Native 0x002D84C4 is `push {r4-r11, lr}`. The IPS record replaces
-        // the following `mov r6, r0`, but AOT callbacks can only observe the
-        // function's real basic-block entry. Materialize the prologue only
-        // after the typed path has accepted ownership; otherwise returning
-        // false executes the complete original function unchanged.
-        for (uint32_t index = 0U; index < 8U; ++index) {
-          if (!memory.Write32(cameraStackAddress + index * 4U,
-                              state.r[4U + index])) {
-            return false;
-          }
-        }
-        if (!memory.Write32(cameraStackAddress + 32U, state.r[14])) {
-          return false;
-        }
-        state.r[13] = cameraStackAddress;
-      }
-      state.r[13] = dispatch.TopScreenCamera.ScratchAddress;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraCheckWater,
-                            dispatch.TopScreenCamera.CameraAddress);
-    }
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Water:
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraEnvironment(
-              memory, &dispatch.TopScreenCamera))
-        return false;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraUpdateInterface,
-                            0U);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Interface:
-      if (!Oot3dNativeGame::PrepareTopScreenFreeCameraCollision(
-              memory, &dispatch.TopScreenCamera))
-        return false;
-      if (dispatch.TopScreenCamera.PlayerAddress == 0U) {
-        return finishUpdate();
-      }
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraBgCheckInfo,
-                            dispatch.TopScreenCamera.CameraAddress,
-                            dispatch.TopScreenCamera.ScratchAddress + 0x20U,
-                            dispatch.TopScreenCamera.ScratchAddress + 0x30U);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Collision:
-      if (!Oot3dNativeGame::PrepareTopScreenFreeCameraFloorCheck(
-              memory, &dispatch.TopScreenCamera))
-        return false;
-      return branchToNative(
-          Oot3dNativeGame::kTopScreenCameraEntityLineTest,
-          dispatch.TopScreenCamera.GlobalContextAddress + 0xA98U,
-          dispatch.TopScreenCamera.ScratchAddress + 0x20U,
-          dispatch.TopScreenCamera.ScratchAddress + 0x30U,
-          dispatch.TopScreenCamera.ScratchAddress +
-              Oot3dNativeGame::kTopScreenCameraFloorResultOffset);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::FloorCheck:
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraFloorCheck(
-              memory, &dispatch.TopScreenCamera, state.r[0] != 0U) ||
-          !Oot3dNativeGame::CommitTopScreenFreeCameraCollision(
-              memory, &dispatch.TopScreenCamera))
-        return false;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraQuakeUpdate,
-                            dispatch.TopScreenCamera.CameraAddress,
-                            dispatch.TopScreenCamera.ScratchAddress + 0x60U);
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::Quake: {
-      const bool quakeActive = state.r[0] != 0U;
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraQuake(
-              memory, &dispatch.TopScreenCamera, quakeActive)) {
-        return false;
-      }
-      std::uint32_t floorPoly = 0U;
-      std::uint8_t bgId = 0U;
-      if (!memory.Read32(dispatch.TopScreenCamera.PlayerAddress + 0x7CU,
-                         &floorPoly) ||
-          !memory.Read8(dispatch.TopScreenCamera.PlayerAddress + 0x81U, &bgId))
-        return false;
-      return branchToNative(Oot3dNativeGame::kTopScreenCameraGetDataId,
-                            dispatch.TopScreenCamera.GlobalContextAddress +
-                                0xA98U,
-                            floorPoly, bgId);
-    }
-    case Oot3dNativeGame::TopScreenCameraGuestPhase::CameraData:
-      if (!Oot3dNativeGame::ApplyTopScreenFreeCameraData(
-              memory, &dispatch.TopScreenCamera,
-              static_cast<int16_t>(state.r[0])))
-        return false;
-      return finishUpdate();
-    }
+    return ExecuteTopScreenFreeCameraUpdate({}, pc, enteredAtFunctionEntry, memory, state, dispatch, result,
+                                            blocksConsumed);
   }
   if (pc == kTopScreenCameraFovScalar) {
     // 005DF388 scales and clamps to 20..110 degrees at every percentage,

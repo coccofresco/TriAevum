@@ -1,6 +1,7 @@
 #include "oot3d_top_screen_camera_guest.h"
 
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_top_screen_guest_addresses.h"
 
 #include <algorithm>
 #include <array>
@@ -109,9 +110,9 @@ bool BeginTopScreenFreeCameraGuestUpdate(
       !memory.Read16(cameraAddress + 0x184U, &yaw) ||
       !ReadVec3(memory, cameraAddress + 0x80U, &at) ||
       !ReadVec3(memory, cameraAddress + 0x8CU, &eye) ||
-      !memory.Read32(kSaveContext, &entrance) ||
-      !memory.Read32(kSaveContext + 8U, &cutscene) ||
-      !memory.Read32(kSaveContext + 0x14E4U, &gameMode)) {
+      !memory.Read32(TopScreenGuestAddress(kSaveContext), &entrance) ||
+      !memory.Read32(TopScreenGuestAddress(kSaveContext) + 8U, &cutscene) ||
+      !memory.Read32(TopScreenGuestAddress(kSaveContext) + 0x14E4U, &gameMode)) {
     SetError(error, "cannot decode native TopScreen camera ownership state");
     return false;
   }
@@ -269,7 +270,7 @@ bool PrepareTopScreenFreeCameraCollision(
     SetError(error, "TopScreen camera collision preparation phase mismatch");
     return false;
   }
-  if (!memory.Write8(kGyroHudIcon, 0U)) return false;
+  if (!memory.Write8(TopScreenGuestAddress(kGyroHudIcon), 0U)) return false;
   if (runtime->PlayerAddress == 0U) {
     runtime->Phase = TopScreenCameraGuestPhase::CameraData;
     return true;
@@ -285,8 +286,8 @@ bool PrepareTopScreenFreeCameraCollision(
   TopScreenCameraVec3 currentEye;
   if (!memory.Read32(player + 0x7CU, &floorPoly) ||
       !memory.Read32(player + 0x1710U, &flags1) ||
-      !memory.Read32(kSaveContext + 4U, &linkAge) ||
-      !memory.Read8(kSaveContext + 0xEU, &masterQuest) ||
+      !memory.Read32(TopScreenGuestAddress(kSaveContext) + 4U, &linkAge) ||
+      !memory.Read8(TopScreenGuestAddress(kSaveContext) + 0xEU, &masterQuest) ||
       !ReadVec3(memory, player + 0x28U, &position) ||
       !ReadVec3(memory, camera + 0x80U, &currentAt) ||
       !ReadVec3(memory, camera + 0x8CU, &currentEye)) {
@@ -488,7 +489,7 @@ bool ApplyTopScreenFreeCameraData(
     if (!memory.Read8(runtime->PlayerAddress + 0x81U, &bgId) ||
         !ReadFloat(memory, runtime->PlayerAddress + 0x2CU, &playerY) ||
         !ReadFloat(memory, runtime->PlayerAddress + 0x84U, &floorHeight) ||
-        !memory.Read32(kSaveContext + 4U, &linkAge)) return false;
+        !memory.Read32(TopScreenGuestAddress(kSaveContext) + 4U, &linkAge)) return false;
     std::uint16_t newSetting = 0U;
     if (bgId == 0x32U) {
       std::uint32_t collisionHeader = 0U;

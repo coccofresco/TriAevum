@@ -1,8 +1,9 @@
 // Developer warp runtime against a fake guest: catalog validation, the
 // save-context writes of SoH's warps (age, time, the respawn rows of warp
 // points and grottos), arrival, void-damage cancellation, gameplay admission
-// and SoH-format persistence.
+// and SoH-format persistence. All of it with EUR's addresses, then with KOR's.
 #include "oot3d_dev_warp.h"
+#include "oot3d_kor_dev_warp.h"
 
 #include <cstring>
 #include <filesystem>
@@ -24,14 +25,20 @@ void Require(bool condition, const std::string &what) {
   if (!condition) throw std::runtime_error(what);
 }
 
-constexpr uint32_t kSave = 0x00587958U;
+// The executable the suite is running for.
+DevWarpGuestCode gCode;
+uint32_t kSave = 0, kTable = 0, kRespawnFlag = 0, kRespawnDown = 0, kRespawnReturn = 0;
+void UseCode(const DevWarpGuestCode &code) {
+  gCode = code;
+  kSave = code.SaveContext;
+  kTable = code.EntranceTable;
+  kRespawnFlag = kSave + 0x14ECU;
+  kRespawnDown = kSave + 0x14F0U;
+  kRespawnReturn = kRespawnDown + 0x1CU;
+}
 constexpr uint32_t kPlay = 0x08100000U;
 constexpr uint32_t kPlayer = 0x08200000U;
-constexpr uint32_t kTable = 0x00543BB8U;
 constexpr uint32_t kPlayerHead = kPlay + 0x208CU + 0x0CU + 2U * 8U + 4U;
-constexpr uint32_t kRespawnFlag = kSave + 0x14ECU;
-constexpr uint32_t kRespawnDown = kSave + 0x14F0U;
-constexpr uint32_t kRespawnReturn = kRespawnDown + 0x1CU;
 constexpr uint32_t kVoidDamage = kPlayer + 0x249EU;
 
 class FakeGuest final : public DevWarpGuest {
@@ -119,7 +126,7 @@ const DevWarpEntrance &Better(const char *english) {
 
 void CatalogAgainstTheTable() {
   auto guest = Game(52);
-  DevWarpRuntime warp({});
+  DevWarpRuntime warp({}, {}, gCode);
   const auto &house = Better("Links Bed");
   Require(!warp.Check(house).Known, "availability is known before the table is read");
   uint64_t frame = 1;
@@ -128,7 +135,7 @@ void CatalogAgainstTheTable() {
   Require(warp.Check(house).Available, "a matching SoH entrance is not offered");
   // OOT3D numbers this debug scene differently: shown, not offered.
   guest.Put<uint8_t>(kTable + house.Entrance * 4U, static_cast<uint8_t>(house.Scene + 1U));
-  DevWarpRuntime fresh({});
+  DevWarpRuntime fresh({}, {}, gCode);
   fresh.Advance(guest, kPlay, frame++);
   const auto mismatch = fresh.Check(house);
   Require(mismatch.Known && !mismatch.Available && mismatch.Reason.find("SoH expects scene") != std::string::npos,
@@ -137,7 +144,7 @@ void CatalogAgainstTheTable() {
 
 void SceneEntranceWarp() {
   auto guest = Game(52);
-  DevWarpRuntime warp({});
+  DevWarpRuntime warp({}, {}, gCode);
   uint64_t frame = 1;
   warp.Advance(guest, kPlay, frame++);
   const auto &field = Better("Near Drawbridge");
@@ -163,7 +170,7 @@ void SceneEntranceWarp() {
 
 void WarpPointRespawn() {
   auto guest = Game(85);
-  DevWarpRuntime warp({});
+  DevWarpRuntime warp({}, {}, gCode);
   uint64_t frame = 1;
   warp.Advance(guest, kPlay, frame++);
   std::string error;
@@ -205,7 +212,7 @@ void WarpPointRespawn() {
                                        {"useSceneEntrance", true}}}}}};
   const auto path = std::filesystem::temp_directory_path() / "triaevum-dev-warp-scene-entrance.json";
   std::ofstream(path) << document.dump();
-  DevWarpRuntime entranceWarp(path);
+  DevWarpRuntime entranceWarp(path, {}, gCode);
   guest.Put<int32_t>(kRespawnFlag, 1);
   entranceWarp.Advance(guest, kPlay, frame++);
   entranceWarp.WarpToPoint("Door");
@@ -219,7 +226,7 @@ void WarpPointRespawn() {
 void GrottoAndAdmission() {
   auto guest = Game(85);
   guest.Put<int32_t>(kSave + 0x14E4U, 1);  // a file menu, not gameplay
-  DevWarpRuntime warp({});
+  DevWarpRuntime warp({}, {}, gCode);
   uint64_t frame = 1;
   const auto &storms = Better("Kokiri Forest (Song of Storms)");
   Require(storms.Grotto >= 0, "the catalog grotto is not a grotto");
@@ -249,7 +256,7 @@ void GrottoAndAdmission() {
   Require(warp.Status().Phase == DevWarpPhase::Arrived, "the grotto warp did not arrive");
   // A grotto whose way back OOT3D numbers differently is not offered.
   guest.Put<uint8_t>(kTable + grotto.ReturnEntrance * 4U + 1U, static_cast<uint8_t>(grotto.ReturnSpawn + 1U));
-  DevWarpRuntime fresh({});
+  DevWarpRuntime fresh({}, {}, gCode);
   fresh.Advance(guest, kPlay, frame++);
   Require(!fresh.Check(storms).Available && !fresh.Check(storms).Reason.empty(),
           "a grotto with a mismatching way back is offered");
@@ -261,7 +268,7 @@ void PersistenceAndBoot() {
   auto guest = Game(85);
   uint64_t frame = 1;
   {
-    DevWarpRuntime warp(path);
+    DevWarpRuntime warp(path, {}, gCode);
     warp.Advance(guest, kPlay, frame++);
     std::string error;
     Require(warp.AddPoint("A", &error) && warp.AddPoint("B", &error), "warp points not saved");
@@ -275,7 +282,7 @@ void PersistenceAndBoot() {
   Require(document["WarpPoints"]["B"]["bootToPoint"] == true && document["WarpPoints"]["A"]["bootToPoint"] == false &&
               document["WarpPoints"]["A"].contains("pos") && document["WarpPoints"]["A"]["pos"].contains("x"),
           "warp points are not stored in SoH's format");
-  DevWarpRuntime reloaded(path);
+  DevWarpRuntime reloaded(path, {}, gCode);
   Require(reloaded.Points().size() == 2U && !reloaded.Options().Better && reloaded.Options().BetterScene == 3,
           "the stored points or screen choices were not reloaded");
   // The boot point: warped to when gameplay first starts.
@@ -289,11 +296,14 @@ void PersistenceAndBoot() {
 } // namespace
 
 int main() try {
-  CatalogAgainstTheTable();
-  SceneEntranceWarp();
-  WarpPointRespawn();
-  GrottoAndAdmission();
-  PersistenceAndBoot();
+  for (const auto &code : {DevWarpGuestCode{}, kOot3dKorDevWarp}) {
+    UseCode(code);
+    CatalogAgainstTheTable();
+    SceneEntranceWarp();
+    WarpPointRespawn();
+    GrottoAndAdmission();
+    PersistenceAndBoot();
+  }
   std::cout << "dev warp tests passed: " << gChecks << " checks\n";
   return 0;
 } catch (const std::exception &error) {

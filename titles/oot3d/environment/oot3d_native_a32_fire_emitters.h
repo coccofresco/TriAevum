@@ -7,6 +7,7 @@
 // lanterns, blue fire, King Dodongo's breath, warps) already light natively.
 
 #include "fast/renderer3ds/pica_light_binding.h"
+#include "oot3d_native_scene_code.h"
 
 #include <array>
 #include <cstdint>
@@ -26,7 +27,8 @@ namespace Oot3dNativeGame {
 // emitter slot in the upper 32 bits for actors that light several points.
 void CaptureNativeFireEmitters(oot3d::recomp::a32::MemoryBus& memory, uint32_t playState, uint32_t actor,
                                uint16_t id, uint16_t params,
-                               std::vector<Fast::Renderer3ds::PicaScenePointLight>& lights);
+                               std::vector<Fast::Renderer3ds::PicaScenePointLight>& lights,
+                               const Oot3dSceneCode& code = kOot3dEurSceneCode);
 
 
 } // namespace Oot3dNativeGame

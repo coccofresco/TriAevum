@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fast/renderer3ds/room_shadow_shell.h"
+#include "oot3d_native_scene_code.h"
 #include "oot3d_native_static_emitters.h"
 #include <optional>
 #include "oot3d_environment_group.h"
@@ -41,7 +42,8 @@ ClassifyNativeEnvironmentGroup(const std::optional<NativeSunHeader>& room,
 // readable authored class for the visit, so mixed-room scenes never flip it.
 [[nodiscard]] std::optional<SceneEnvironmentGroup>
 CaptureNativeEnvironmentGroup(uint32_t play, oot3d::recomp::a32::MemoryBus& memory,
-                              uint64_t* authoredScene = nullptr);
+                              uint64_t* authoredScene = nullptr,
+                              const Oot3dSceneCode& code = kOot3dEurSceneCode);
 [[nodiscard]] uint64_t NativeRoomSunFingerprint(uint64_t roomFingerprint,
                                                 uint32_t commandOffset);
 // Include copied CMB content: standard/MQ rooms can share the first 128 header
@@ -64,7 +66,8 @@ public:
   // Disabled: no directory lookup, guest reads, allocations or worker start.
   [[nodiscard]] std::shared_ptr<const Fast::Renderer3ds::RoomShadowShellScene>
   Capture(bool enabled, uint64_t scope, std::span<const NativeLoadedRoom> rooms,
-          oot3d::recomp::a32::MemoryBus &memory, uint32_t playState = 0);
+          oot3d::recomp::a32::MemoryBus &memory, uint32_t playState = 0,
+          const Oot3dSceneCode &code = kOot3dEurSceneCode);
 
 private:
   struct Impl;

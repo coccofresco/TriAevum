@@ -3,6 +3,7 @@
 #include "oot3d_n64_ui_renderer.h"
 #include "oot3d_top_screen_ocarina.h"
 #include "oot3d_native_a32_memory.h"
+#include "oot3d_top_screen_guest_addresses.h"
 #include "oot3d_top_screen_input_cadence.h"
 
 namespace Oot3dNativeGame {
@@ -13,6 +14,9 @@ class TopScreenOcarinaTextRuntime final : public oot3d::ui::UiTextureProvider {
 public:
   TopScreenOcarinaTextRuntime(NativeA32Memory &memory,
                              const oot3d::ui::UiTextureProvider &nativeTextures);
+  // Mod 0x005D4A8C/0x005CAD58; these are native game services, not mod code.
+  // A title of its own compilation has them elsewhere.
+  void SetCode(const TopScreenSongTextCode &code) noexcept { mCode = code; }
   bool Prepare(const TopScreenOcarinaGeometry &geometry, std::string *error);
   bool NeedsExecution() const noexcept;
   bool Pending() const noexcept { return mPhase != Phase::Idle; }
@@ -29,6 +33,7 @@ public:
 private:
   bool Capture(std::uint32_t overlay, std::string *error);
   NativeA32Memory &mMemory;
+  TopScreenSongTextCode mCode;
   const oot3d::ui::UiTextureProvider &mNativeTextures;
   std::vector<oot3d::ui::UiPrimitive> mPrimitives;
   struct Texture {

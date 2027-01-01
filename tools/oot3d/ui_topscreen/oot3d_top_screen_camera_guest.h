@@ -73,12 +73,18 @@ bool ApplyTopScreenFreeCameraData(
 void ResetTopScreenFreeCameraGuestUpdate(
     TopScreenFreeCameraGuestRuntime *runtime) noexcept;
 
-inline constexpr std::uint32_t kTopScreenCameraCheckWater = 0x002D06A0U;
-inline constexpr std::uint32_t kTopScreenCameraUpdateInterface = 0x00330D84U;
-inline constexpr std::uint32_t kTopScreenCameraBgCheckInfo = 0x003553FCU;
-inline constexpr std::uint32_t kTopScreenCameraEntityLineTest = 0x00369F9CU;
 inline constexpr std::uint32_t kTopScreenCameraFloorResultOffset = 0x88U;
-inline constexpr std::uint32_t kTopScreenCameraQuakeUpdate = 0x004787E8U;
-inline constexpr std::uint32_t kTopScreenCameraGetDataId = 0x0047BFF8U;
+
+// Camera_Update, which the free camera stands in for, and the game's functions
+// it calls, as EUR has them.
+struct TopScreenCameraCode {
+  std::uint32_t Update = 0x002D84C4U;
+  std::uint32_t CheckWater = 0x002D06A0U;
+  std::uint32_t UpdateInterface = 0x00330D84U;
+  std::uint32_t BgCheckInfo = 0x003553FCU;
+  std::uint32_t EntityLineTest = 0x00369F9CU;
+  std::uint32_t QuakeUpdate = 0x004787E8U;
+  std::uint32_t GetDataId = 0x0047BFF8U;
+};
 
 } // namespace Oot3dNativeGame

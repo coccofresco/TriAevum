@@ -1,5 +1,7 @@
 #include "oot3d_top_screen_item_guest.h"
 
+#include "oot3d_top_screen_guest_addresses.h"
+
 namespace Oot3dNativeGame {
 namespace {
 
@@ -90,11 +92,11 @@ std::optional<std::uint8_t> ResolveTopScreenDirectSlotItemGuest(
     if (slot != 3U || directItem == 0U) return std::nullopt;
     std::uint8_t enabled = 0xFF, allowedAge = 0;
     std::uint32_t age = 0;
-    if (!memory.Read8(0x00588ECAU, &enabled) || enabled == 0xFF)
+    if (!memory.Read8(TopScreenGuestAddress(0x00588ECAU), &enabled) || enabled == 0xFF)
         return std::nullopt;
     if (directItem > 0x3DU) return directItem;
-    if (!memory.Read8(0x00506C58U + directItem, &allowedAge) ||
-        !memory.Read32(0x0058795CU, &age)) return std::nullopt;
+    if (!memory.Read8(TopScreenGuestAddress(0x00506C58U + directItem), &allowedAge) ||
+        !memory.Read32(TopScreenGuestAddress(0x0058795CU), &age)) return std::nullopt;
     if (allowedAge == 9U || allowedAge == age) return directItem;
     return std::nullopt;
 }

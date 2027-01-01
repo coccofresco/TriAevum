@@ -295,7 +295,8 @@ bool ReadTopScreenActionLetter(NativeA32Memory &memory, std::uint32_t renderBuff
 }
 
 bool ReadTopScreenOcarinaStaffNotes(NativeA32Memory &memory, std::vector<TopScreenHudLabelSlot> *notes,
-                                    std::string *error, std::uint32_t messageContext) {
+                                    std::string *error, std::uint32_t messageContext,
+                                    std::uint32_t inserted) {
   if (notes == nullptr) {
     SetError(error, "missing TopScreen staff note output");
     return false;
@@ -304,9 +305,10 @@ bool ReadTopScreenOcarinaStaffNotes(NativeA32Memory &memory, std::vector<TopScre
   // 0x0042CBCC's gates: the window is up (+0x0C), its state (+0xF38) is not
   // 0, 1, 14 or 15, it is shown (+0x0D, +0x0E) and its elements drawn (+0x48).
   std::uint8_t open = 0U, state = 0U, shown = 0U, visible = 0U, elements = 0U;
-  if (!memory.Read8(messageContext + 0x0CU, &open) || !memory.Read8(messageContext + 0xF38U, &state) ||
+  const std::uint32_t drawn = messageContext + inserted;
+  if (!memory.Read8(messageContext + 0x0CU, &open) || !memory.Read8(drawn + 0xF38U, &state) ||
       !memory.Read8(messageContext + 0x0DU, &shown) || !memory.Read8(messageContext + 0x0EU, &visible) ||
-      !memory.Read8(messageContext + 0x48U, &elements)) {
+      !memory.Read8(drawn + 0x48U, &elements)) {
     SetError(error, "cannot read the native message context");
     return false;
   }
@@ -315,7 +317,7 @@ bool ReadTopScreenOcarinaStaffNotes(NativeA32Memory &memory, std::vector<TopScre
     return true;
   for (std::uint32_t index = 0U; index < kMessageElementCount; ++index) {
     std::uint32_t element = 0U;
-    if (!memory.Read32(messageContext + kMessageElements + index * 4U, &element)) {
+    if (!memory.Read32(drawn + kMessageElements + index * 4U, &element)) {
       SetError(error, "cannot read the native message elements");
       return false;
     }
@@ -332,7 +334,7 @@ bool ReadTopScreenOcarinaStaffNotes(NativeA32Memory &memory, std::vector<TopScre
     }
     // A note is an element of this window's model table whose model is one
     // of the five note models.
-    if (models != messageContext + kMessageModels || renderer == 0U || model < kStaffNoteModel ||
+    if (models != drawn + kMessageModels || renderer == 0U || model < kStaffNoteModel ||
         model > kStaffNoteModel + 4U || elementVisible == 0U || drawable <= 2U)
       continue;
     if (!memory.Read32(models + model * 4U, &modelState) || modelState == 0U ||

@@ -845,6 +845,21 @@ void TestSoftwareKeyboardApplet() {
 
     Require(request(apt, {0x003E0080, 0x300, 0}) && word(0) == 0x003E0040 && word(4) == 0,
             "ReplySleepQuery failed");
+    // OoT3D KOR's order: the keyboard is preloaded, asked for until it is
+    // registered and loaded, and cancelled when the page closes unused.
+    Require(request(apt, {0x00060040, 0x401}) && word(0) == 0x000601C0 && word(20) == 0 && word(24) == 0,
+            "an absent keyboard is reported as loaded");
+    Require(!request(apt, {0x00160040, 0x402}), "an unmodelled library applet was preloaded");
+    Require(request(apt, {0x00160040, 0x401}) && word(0) == 0x00160040 && word(4) == 0,
+            "PreloadLibraryApplet(swkbd) failed");
+    Require(request(apt, {0x00060040, 0x401}) && word(4) == 0 && word(20) == 1 && word(24) == 1,
+            "the preloaded keyboard is not registered and loaded");
+    Require(request(apt, {0x003B0040, 1}) && word(0) == 0x003B0040 && word(4) == 0,
+            "CancelLibraryApplet failed");
+    Require(request(apt, {0x00090040, 0x401}) && word(8) == 0, "a cancelled keyboard stays registered");
+    Require(request(apt, {0x004F0080, 1, 30}) && word(0) == 0x004F0040 && word(4) == 0,
+            "SetAppCpuTimeLimit failed");
+
     Require(!request(apt, {0x00180040, 0x402}), "an unmodelled library applet was prepared");
     Require(request(apt, {0x00180040, 0x401}) && word(0) == 0x00180040 && word(4) == 0,
             "PrepareToStartLibraryApplet(swkbd) failed");

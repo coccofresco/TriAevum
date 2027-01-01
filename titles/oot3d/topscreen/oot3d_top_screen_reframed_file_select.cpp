@@ -1,5 +1,7 @@
 #include "oot3d_top_screen_reframed_file_select.h"
 
+#include "oot3d_top_screen_guest_addresses.h"
+
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
@@ -7,7 +9,6 @@
 namespace Oot3dNativeGame {
 namespace {
 
-constexpr std::uint32_t kGlViewport = 0x002FEABCU;
 constexpr std::uint32_t kNativeGameMode = 0x00588E3CU;
 constexpr std::uint32_t kFileBoardState = 0x00504FB0U;
 constexpr std::uint32_t kFileFocusedAction = 0x00504FB8U;
@@ -15,32 +16,19 @@ constexpr std::uint32_t kFileCursor = 0x00504FD4U;
 // Text owners of the file board: three slot names, then the two headings.
 constexpr std::uint32_t kFileTextOwners = 0x0055B548U;
 constexpr std::uint32_t kFileTimestampOwners = 0x0055B554U;
-constexpr std::uint32_t kPicaCommandCursor = 0x0054CC4CU;
-constexpr std::uint32_t kPicaCommandEnd = 0x0054CC50U;
-constexpr std::uint32_t kBoardVtable = 0x004EBD60U;
-// 0x00300328 runs twice per frame; the upper view returns here.
-constexpr std::uint32_t kUpperViewReturn = 0x00419524U;
 constexpr std::uint32_t kViewReturnSlot = 0x6CU;
+// The pass object the upper view pass keeps on its stack.
+constexpr std::uint32_t kPassSlot = 0x40U;
 
-constexpr std::uint32_t kSceneDraw = 0x004224ACU;
-constexpr std::uint32_t kPassStage3 = 0x004228DCU;
-constexpr std::uint32_t kPresentationDraw = 0x0042B9F4U;
-constexpr std::uint32_t kPassStage4 = 0x004228E4U;
-constexpr std::uint32_t kPassStage5 = 0x004228D4U;
-constexpr std::uint32_t kPauseUiDraw = 0x0041EC50U;
-constexpr std::uint32_t kPauseOverlayDraw = 0x0041F308U;
-// Drawn natively by Reframed (inside its late-overlay viewport) where the
-// SingleScreen port skips them in scene mode 5.
-constexpr std::uint32_t kMessageBackdropCall = 0x0030052CU;
-constexpr std::uint32_t kMessageBackdropDraw = 0x0042CB54U;
-constexpr std::uint32_t kMessageDrawCall = 0x00300550U;
-constexpr std::uint32_t kMessageDraw = 0x0042CBCCU;
-
-constexpr std::array kHookPcs{
-    kReframedFileSceneBlock,  kReframedFileAfterSceneReturn, kReframedFileBoardsBlock,
-    kReframedFilePresentationBlock, kReframedFileTextBlock,  kReframedFileLogoCall,
-    kMessageBackdropCall,     kMessageDrawCall,              kReframedFileFinishCall,
-    kReframedFileLeatherBlock, kReframedFileBoardReturn};
+// The message is drawn natively by Reframed (inside its late-overlay viewport)
+// where the SingleScreen port skips it in scene mode 5.
+constexpr std::array<std::uint32_t, 11> Sites(const TopScreenReframedFileSelectCode &code) noexcept {
+  return {code.SceneBlock,          code.AfterSceneReturn, code.BoardsBlock,
+          code.PresentationBlock,   code.TextBlock,        code.LogoCall,
+          code.MessageBackdropCall, code.MessageDrawCall,  code.FinishCall,
+          code.LeatherBlock,        code.BoardReturn};
+}
+constexpr auto kHookPcs = Sites({});
 
 } // namespace
 
@@ -48,10 +36,17 @@ std::span<const std::uint32_t> TopScreenReframedFileSelect::HookPcs() noexcept {
   return kHookPcs;
 }
 
+std::vector<std::uint32_t> TopScreenReframedFileSelect::HookPcs(const TopScreenReframedFileSelectCode &code) {
+  const auto sites = Sites(code);
+  std::vector<std::uint32_t> pcs(sites.begin(), sites.end());
+  std::erase(pcs, 0U);
+  return pcs;
+}
+
 bool TopScreenReframedFileSelect::Active(NativeA32Memory &memory) noexcept {
   std::uint32_t mode = 0U, board = 0U;
-  return memory.Read32(kNativeGameMode, &mode) && mode == 2U &&
-         memory.Read32(kFileBoardState, &board) && board != 0U;
+  return memory.Read32(TopScreenGuestAddress(kNativeGameMode), &mode) && mode == 2U &&
+         memory.Read32(TopScreenGuestAddress(kFileBoardState), &board) && board != 0U;
 }
 
 void TopScreenReframedFileSelect::Reset() noexcept {
@@ -59,6 +54,7 @@ void TopScreenReframedFileSelect::Reset() noexcept {
   mContinue = 0U;
   mSteps.clear();
   mNext = 0U;
+  mObserved = 0U;
   mLogo = 0U;
   mTextContext = 0U;
   mGuidanceVisible = true;
@@ -87,13 +83,14 @@ void TopScreenReframedFileSelect::WriteF(std::uint32_t address, float value) {
 
 bool TopScreenReframedFileSelect::UpperView(const oot3d::recomp::a32::GuestState &state) const {
   std::uint32_t view = 0U;
-  return mMemory.Read32(state.r[13] + kViewReturnSlot, &view) && view == kUpperViewReturn;
+  return mMemory.Read32(state.r[13] + kViewReturnSlot, &view) && view == mCode.UpperViewReturn;
 }
 
 void TopScreenReframedFileSelect::Call(std::uint32_t entry,
-                                       std::array<std::uint32_t, 4> arguments) {
+                                       std::array<std::uint32_t, 4> arguments, bool wholeScreen) {
   Step step;
   step.Entry = entry;
+  step.WholeScreen = wholeScreen;
   std::copy(arguments.begin(), arguments.end(), step.Words.begin());
   mSteps.push_back(step);
 }
@@ -101,7 +98,7 @@ void TopScreenReframedFileSelect::Call(std::uint32_t entry,
 // OoT3D's presentation surface is rotated: x and width are vertical.
 void TopScreenReframedFileSelect::Viewport(std::uint32_t x, std::int32_t y,
                                            std::uint32_t width, std::int32_t height) {
-  Call(kGlViewport, {x, static_cast<std::uint32_t>(y), width,
+  Call(mCode.GlViewport, {x, static_cast<std::uint32_t>(y), width,
                      static_cast<std::uint32_t>(height)});
 }
 
@@ -117,14 +114,14 @@ void TopScreenReframedFileSelect::Scissor(std::uint32_t mode, std::uint32_t a,
 // Six command words (GPUREG_SCISSORTEST_MODE, POS1, POS2) at the native
 // command cursor, as Reframed writes them between the replayed draws.
 void TopScreenReframedFileSelect::ApplyScissor(const Step &step) {
-  const auto cursor = Read32(kPicaCommandCursor);
-  if (cursor + 6U * 4U > Read32(kPicaCommandEnd)) return;
+  const auto cursor = Read32(mCode.PicaCommandCursor);
+  if (cursor + 6U * 4U > Read32(mCode.PicaCommandEnd)) return;
   const std::array<std::uint32_t, 6> words{
       step.Words[0], 0x000F0065U, (step.Words[2] << 16U) | step.Words[1],
       0x000F0066U,   (step.Words[4] << 16U) | step.Words[3], 0x000F0067U};
   for (std::size_t index = 0; index < words.size(); ++index)
     Write32(cursor + static_cast<std::uint32_t>(index) * 4U, words[index]);
-  Write32(kPicaCommandCursor, cursor + 6U * 4U);
+  Write32(mCode.PicaCommandCursor, cursor + 6U * 4U);
 }
 
 // Pass stage 4 holds the title logo followed by the full-screen fade: two
@@ -132,114 +129,117 @@ void TopScreenReframedFileSelect::ApplyScissor(const Step &step) {
 bool TopScreenReframedFileSelect::LogoPair(std::uint32_t pass) const {
   if (Read32(pass + 0x24U) != 2U || Read32(pass + 0x764U) != 0U) return false;
   const auto logo = Read32(pass + 0x394U), fade = Read32(pass + 0x398U);
-  return logo != 0U && fade != 0U && Read32(logo) == kBoardVtable &&
-         Read32(fade) == kBoardVtable && Read32(logo + 4U) == Read32(fade + 4U) + 0x1C8U &&
+  return logo != 0U && fade != 0U && Read32(logo) == mCode.BoardVtable &&
+         Read32(fade) == mCode.BoardVtable && Read32(logo + 4U) == Read32(fade + 4U) + 0x1C8U &&
          ReadF(fade + 15U * 4U) == 200.0F && ReadF(fade + 16U * 4U) == 120.0F;
+}
+
+// The fade before the logo is there and after it has gone: as large as the
+// logo it would be a black rectangle in the corner of the bright screen.
+bool TopScreenReframedFileSelect::FadeAlone(std::uint32_t pass) const {
+  if (Read32(pass + 0x24U) != 1U || Read32(pass + 0x764U) != 0U) return false;
+  const auto fade = Read32(pass + 0x394U);
+  return fade != 0U && Read32(fade) == mCode.BoardVtable && ReadF(fade + 15U * 4U) == 200.0F &&
+         ReadF(fade + 16U * 4U) == 120.0F;
 }
 
 bool TopScreenReframedFileSelect::Begin(std::uint32_t pc,
                                         oot3d::recomp::a32::GuestState &state) {
   mSteps.clear();
   mNext = 0U;
-  mContinue = pc + 4U;
-  if (pc == kReframedFileAfterSceneReturn) {
+  mContinue = pc == mCode.LogoCall ? mCode.LogoContinue : pc == mCode.FinishCall ? mCode.FinishContinue : pc + 4U;
+  if (pc == mCode.AfterSceneReturn) {
     // After 0x002FAD1C: Reframed restores the full viewport for the whole
     // file-select mode, then the pass continues natively here.
-    if (Read32(kNativeGameMode) != 2U || !UpperView(state)) return false;
+    if (Read32(TopScreenGuestAddress(kNativeGameMode)) != 2U || !UpperView(state)) return false;
     Viewport(0U, 0, 480U, 400);
     mContinue = 0U;
   } else {
     if (!Active(mMemory) || !UpperView(state)) return false;
-    switch (pc) {
-    case kReframedFileSceneBlock:
+    const auto context = state.r[mCode.ContextRegister];
+    if (pc == mCode.SceneBlock) {
       // add r0, r4, #0x180; bl 0x004224AC. Link's pedestal: aligned with the
       // bottom file slot, on the right. Reframed's (119,-8,300,200) keeps
       // 300/480 of the height but 200/400 of the width, so Link came out 80%
       // as wide. The same fraction (5/8) on both axes keeps the scene's own
       // projection undistorted at any output aspect ratio; the horizontal
       // center (92) is Reframed's.
-      state.r[0] = state.r[4] + 0x180U;
+      state.r[0] = state.r[4] + mCode.SceneOffset;
       Viewport(119U, 92 - 125, 300U, 250);
-      Call(kSceneDraw, {state.r[0]});
-      mContinue = 0x00300408U;
-      break;
-    case kReframedFileBoardsBlock:
+      Call(mCode.SceneDraw, {state.r[0]});
+      mContinue = mCode.SceneContinue;
+    } else if (pc == mCode.BoardsBlock) {
       // ldr r0, [sp, #0x40]; bl 0x004228DC. The caption board below Link;
       // its translucency is baked into the native texture, so it is
       // composited four times when shown.
-      state.r[0] = Read32(state.r[13] + 0x40U);
+      state.r[0] = Read32(state.r[13] + kPassSlot);
       Viewport(56U, 2, 264U, 192);
       for (int layer = 0; layer < (mGuidanceVisible ? 4 : 1); ++layer)
-        Call(kPassStage3, {state.r[0]});
-      mContinue = kReframedFilePresentationBlock;
-      break;
-    case kReframedFilePresentationBlock:
+        Call(mCode.PassStage3, {state.r[0]});
+      mContinue = mCode.PresentationBlock;
+    } else if (pc == mCode.PresentationBlock) {
       // mov r0, sb; bl 0x0042B9F4.
-      state.r[0] = state.r[9];
+      state.r[0] = context;
       Viewport(290U, 114, 324U, 324);
-      Call(kPresentationDraw, {state.r[0], state.r[1], state.r[2], state.r[3]});
-      mContinue = 0x003004E0U;
-      break;
-    case kReframedFileTextBlock: {
+      Call(mCode.PresentationDraw, {state.r[0], state.r[1], state.r[2], state.r[3]});
+      mContinue = mCode.PresentationContinue;
+    } else if (pc == mCode.TextBlock) {
       // add r6, r4, #0x7000; ldr r1, [r6, #0x440]; cmp r1, #0;
       // movne r0, sb; blxne r1: the caption glyph callback, if installed.
-      const auto callback = Read32(state.r[4] + 0x7440U);
+      const auto callback = Read32(state.r[4] + mCode.CaptionCallback);
       if (callback == 0U) return false;
-      state.r[6] = state.r[4] + 0x7000U;
+      if (mCode.CaptionBlockSetsBase) state.r[6] = state.r[4] + 0x7000U;
       state.r[1] = callback;
-      state.r[0] = state.r[9];
+      state.r[0] = context;
       state.cpsr &= ~(oot3d::recomp::a32::kFlagN | oot3d::recomp::a32::kFlagZ |
                       oot3d::recomp::a32::kFlagV);
       state.cpsr |= oot3d::recomp::a32::kFlagC;
-      mTextContext = state.r[9];
+      mTextContext = context;
       mGuidanceVisible = Read32(mTextContext + 0x890U) == 2U;
       Viewport(56U, 2, 264U, 192);
       Call(callback, {mTextContext});
-      mContinue = 0x0030051CU;
-      break;
-    }
-    case kReframedFileLogoCall: {
-      const auto argument = state.r[0];
-      Viewport(mGuidanceVisible ? 290U : 392U, 114, 324U, 324);
+      mContinue = mCode.TextContinue;
+    } else if (pc == mCode.LogoCall) {
+      const auto argument = Read32(state.r[13] + kPassSlot);
+      const bool fadeAlone = FadeAlone(argument);
+      if (fadeAlone)
+        Viewport(0U, 0, 480U, 400);
+      else
+        Viewport(mGuidanceVisible ? 290U : 392U, 114, 324U, 324);
       if (LogoPair(argument)) {
         Step split;
         split.Type = Step::Kind::LogoSplit;
         split.Words[0] = argument;
         mSteps.push_back(split);
-        Call(kPassStage4, {argument});
+        Call(mCode.PassStage4, {argument});
         Viewport(0U, 0, 480U, 400);
         split.Type = Step::Kind::LogoSwap;
         mSteps.push_back(split);
-        Call(kPassStage4, {argument});
+        Call(mCode.PassStage4, {argument}, true);
         split.Type = Step::Kind::LogoRestore;
         mSteps.push_back(split);
       } else {
-        Call(kPassStage4, {argument});
+        Call(mCode.PassStage4, {argument}, fadeAlone);
       }
       // The late file-selection overlay that follows the logo.
       Viewport(48U, 0, 384U, 180);
-      break;
-    }
-    case kMessageBackdropCall:
-      Call(kMessageBackdropDraw, {state.r[0]});
-      break;
-    case kMessageDrawCall:
-      Call(kMessageDraw, {state.r[0]});
-      break;
-    case kReframedFileFinishCall: {
-      const auto argument = state.r[0];
+    } else if (pc == mCode.MessageBackdropCall) {
+      Call(mCode.MessageBackdropDraw, {state.r[0]});
+    } else if (pc == mCode.MessageDrawCall) {
+      Call(mCode.MessageDraw, {state.r[0]});
+    } else if (pc == mCode.FinishCall) {
+      const auto argument = Read32(state.r[13] + kPassSlot);
       // The native lower-screen file interface again, on the upper image:
       // 56% x 70% on the left without Back's corner. Reframed then draws that
       // corner alone against the screen's bottom-left edge; TopScreen has no
       // Back there, so that pass is not replayed.
-      const auto callback = Read32(state.r[4] + 0x7444U);
-      const auto context = state.r[9];
+      const auto callback = Read32(state.r[4] + mCode.InterfaceCallback);
       const auto drawInterface = [&] {
-        Call(kPauseUiDraw);
-        Call(kPauseOverlayDraw);
+        Call(mCode.PauseUiDraw);
+        Call(mCode.PauseOverlayDraw);
         if (callback != 0U) Call(callback, {context});
       };
-      Call(kPassStage5, {argument});
+      Call(mCode.PassStage5, {argument});
       Viewport(static_cast<std::uint32_t>(kReframedFileInterfaceViewport[0]), kReframedFileInterfaceViewport[1],
                static_cast<std::uint32_t>(kReframedFileInterfaceViewport[2]), kReframedFileInterfaceViewport[3]);
       // Reframed excludes Back's corner (54..109 x 346..399) with an exclude
@@ -251,9 +251,7 @@ bool TopScreenReframedFileSelect::Begin(std::uint32_t pc,
       drawInterface();
       Scissor(0U, 0U, 0U, 479U, 399U);
       Viewport(0U, 0, 480U, 400);
-      break;
-    }
-    default:
+    } else {
       return false;
     }
   }
@@ -271,13 +269,15 @@ bool TopScreenReframedFileSelect::Advance(oot3d::recomp::a32::GuestState &state,
     if (blocksConsumed != nullptr) *blocksConsumed = 1U;
     return true;
   };
+  if (const auto observed = std::exchange(mObserved, 0U); observed != 0U) (void)mObserver(observed, false);
   while (mNext < mSteps.size()) {
     const auto step = mSteps[mNext++];
     switch (step.Type) {
     case Step::Kind::Call: {
       for (std::size_t index = 0; index < 4U; ++index) state.r[index] = step.Words[index];
+      if (mObserver && !step.WholeScreen && mObserver(step.Entry, true)) mObserved = step.Entry;
       // The last call returns straight to a continuation elsewhere.
-      const bool tail = mNext == mSteps.size() && mContinue != 0U;
+      const bool tail = mNext == mSteps.size() && mContinue != 0U && mObserved == 0U;
       state.r[14] = tail ? mContinue : mSite;
       const auto entry = step.Entry;
       if (tail) {
@@ -315,22 +315,22 @@ bool TopScreenReframedFileSelect::Execute(std::uint32_t pc,
                                           oot3d::recomp::a32::GuestState &state,
                                           oot3d::recomp::a32::ExecutionResult *result,
                                           std::uint32_t *blocksConsumed) {
-  if (pc == kReframedFileLeatherBlock) {
+  if (pc == mCode.LeatherBlock) {
     // ldr r0, [r4, #0x20]; cmp r0, #0; bne 0x0041EE54; ... blx (0x0041EE50):
     // the leather base board under the file slots is not drawn (the slots,
     // the Items shelf and Gear are separate boards).
     if (!Active(mMemory)) return false;
-    state.r[0] = Read32(state.r[4] + 0x20U);
+    state.r[0] = Read32(state.r[mCode.LeatherRegister] + 0x20U);
     if (state.r[0] != 0U) return false;
-    state.r[15] = 0x0041EE54U;
-    *result = {oot3d::recomp::a32::ExitKind::Branch, 0x0041EE54U,
+    state.r[15] = mCode.LeatherContinue;
+    *result = {oot3d::recomp::a32::ExitKind::Branch, mCode.LeatherContinue,
                oot3d::recomp::a32::FallbackReason::None, pc};
     if (blocksConsumed != nullptr) *blocksConsumed = 1U;
     return true;
   }
-  if (pc == kReframedFileBoardReturn) {
+  if (pc == mCode.BoardReturn) {
     // Back from the native 0x002F9A1C regeneration of the board at r6+0x30.
-    if (Active(mMemory)) AdjustBoard(Read32(state.r[6] + 0x30U));
+    if (Active(mMemory)) AdjustBoard(Read32(state.r[mCode.BoardRegister] + mCode.BoardOffset));
     return false;
   }
   if (Pending()) {
@@ -355,7 +355,7 @@ void TopScreenReframedFileSelect::AdjustBoard(std::uint32_t board) {
       WriteF(at + 4U, cy + (ReadF(at + 4U) - cy) * sy);
     }
   };
-  const auto fileState = Read32(kFileBoardState);
+  const auto fileState = Read32(TopScreenGuestAddress(kFileBoardState));
   const bool fileActions = fileState >= 7U && fileState <= 10U;
   // State 4/5 start the occupied/empty file exit; 7..10 is the Start/Copy/
   // Erase page. Hide the prompt and its board from the first tick.
@@ -366,11 +366,11 @@ void TopScreenReframedFileSelect::AdjustBoard(std::uint32_t board) {
       if (const auto address = Read32(owner + 0x10U + node * 4U); address != 0U)
         WriteF(address + 0xFCU, alpha);
   };
-  setNodesVisible(Read32(kFileTextOwners + 6U * 4U), hideHeading ? 0.0F : 1.0F);
+  setNodesVisible(Read32(TopScreenGuestAddress(kFileTextOwners + 6U * 4U)), hideHeading ? 0.0F : 1.0F);
   if (fileActions) {
     // Keep the caption on the action page; drop the redundant File n heading.
     if (mTextContext != 0U) Write32(mTextContext + 0x89CU, 1U);
-    setNodesVisible(Read32(kFileTextOwners + 7U * 4U), 0.0F);
+    setNodesVisible(Read32(TopScreenGuestAddress(kFileTextOwners + 7U * 4U)), 0.0F);
   }
   // Start 124x52 at 60%; Copy and Erase (84x36) at 90% of that.
   constexpr std::array actionX{160.0F, 112.0F, 208.0F};
@@ -391,10 +391,10 @@ void TopScreenReframedFileSelect::AdjustBoard(std::uint32_t board) {
                   actionScaleY[action]);
     }
   }
-  const auto focused = Read32(kFileFocusedAction);
+  const auto focused = Read32(TopScreenGuestAddress(kFileFocusedAction));
   if ((fileState == 8U || fileState == 10U) && focused < 3U) {
     // Cursor mode 0: four corners and their shadows around the action.
-    const auto cursor = Read32(kFileCursor);
+    const auto cursor = Read32(TopScreenGuestAddress(kFileCursor));
     const auto cursorBoard = cursor != 0U ? Read32(cursor + 8U) : 0U;
     if (cursorBoard != 0U && Read32(cursor + 0x24U) == 0U && Read32(cursorBoard) == 8U) {
       const auto points = Read32(cursorBoard + 0x0CU), translations = Read32(cursorBoard + 0x1CU);
@@ -456,7 +456,7 @@ void TopScreenReframedFileSelect::AdjustBoard(std::uint32_t board) {
     }
     // Reframed shrinks the cursor in every one of these states; it shrinks
     // with its control only, not around a copy target's file slot.
-    const auto cursor = Read32(kFileCursor);
+    const auto cursor = Read32(TopScreenGuestAddress(kFileCursor));
     const auto cursorBoard = cursor != 0U ? Read32(cursor + 8U) : 0U;
     if (cursorBoard != 0U && Read32(cursor + 0x24U) == 0U && Read32(cursorBoard) == 8U) {
       const auto points = Read32(cursorBoard + 0x0CU), translations = Read32(cursorBoard + 0x1CU);
@@ -485,7 +485,7 @@ void TopScreenReframedFileSelect::AdjustBoard(std::uint32_t board) {
   for (std::uint32_t slot = 0; slot < 3U; ++slot) {
     // File names: eight outline nodes and the foreground, scaled together
     // from the left edge, centered in the row.
-    const auto text = Read32(kFileTextOwners + slot * 4U);
+    const auto text = Read32(TopScreenGuestAddress(kFileTextOwners + slot * 4U));
     if (text != 0U && Read32(text + 0x40U) == 2U) {
       if (const auto foreground = Read32(text + 0x30U); foreground != 0U) {
         // The name stays in its action-page row, visible, through the
@@ -515,7 +515,7 @@ void TopScreenReframedFileSelect::AdjustBoard(std::uint32_t board) {
     scaleQuad(badge, centerX, centerY, 0.8F, 0.8F);
     // The timestamp (one kind-3 node): its translation is regenerated each
     // tick, its scale is set absolutely.
-    if (const auto stamp = Read32(kFileTimestampOwners + slot * 4U);
+    if (const auto stamp = Read32(TopScreenGuestAddress(kFileTimestampOwners + slot * 4U));
         stamp != 0U && Read32(stamp + 0x40U) == 3U) {
       if (const auto node = Read32(stamp + 0x10U); node != 0U) {
         WriteF(node + 0x3CU, ReadF(node + 0x3CU) + 11.0F);

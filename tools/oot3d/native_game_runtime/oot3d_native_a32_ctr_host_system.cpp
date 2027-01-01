@@ -366,6 +366,21 @@ NativeA32HostResult NativeA32CtrHostServices::HandleAptRequest(
             return {NativeA32HostAction::Resume};
         }
     }
+    if (event.Detail == kAptSetAppCpuTimeLimitRequest) {
+        // Host threads run every guest thread: the limit has nothing to bound.
+        uint32_t mustBeOne = 0;
+        uint32_t percent = 0;
+        if (memory.Read32(commandBuffer + 4U, &mustBeOne) && mustBeOne == 1U &&
+            memory.Read32(commandBuffer + 8U, &percent) && percent <= 100U &&
+            memory.Write32(commandBuffer, kAptSetAppCpuTimeLimitResponse) &&
+            memory.Write32(commandBuffer + 4U, kResultSuccess)) {
+            state.r[0] = kResultSuccess;
+            event.Name += ":SetAppCpuTimeLimit:" + std::to_string(percent);
+            event.Handled = true;
+            mSvcEvents.push_back(std::move(event));
+            return {NativeA32HostAction::Resume};
+        }
+    }
     if (event.Detail == kAptGetScreenCapPostPermissionRequest &&
         memory.Write32(commandBuffer,
                        kAptGetScreenCapPostPermissionResponse) &&
@@ -588,6 +603,18 @@ bool NativeA32CtrHostServices::HandleAptLibraryAppletRequest(
     case kAptReplySleepNotificationCompleteRequest:
         return reply(kAptReplySleepNotificationCompleteResponse,
                      ":ReplySleepNotificationComplete");
+    case kAptPreloadLibraryAppletRequest:
+        // Only loads it: Prepare/StartLibraryApplet still start it.
+        if (!memory.Read32(commandBuffer + 4U, &appletId) ||
+            appletId != kAptSoftwareKeyboardApplet) {
+            return false;
+        }
+        mAptLibraryApplet = appletId;
+        event.Detail = appletId;
+        return reply(kAptPreloadLibraryAppletResponse, ":PreloadLibraryApplet:swkbd");
+    case kAptCancelLibraryAppletRequest:
+        mAptLibraryApplet = 0U;
+        return reply(kAptCancelLibraryAppletResponse, ":CancelLibraryApplet");
     case kAptPrepareToStartLibraryAppletRequest:
         if (!memory.Read32(commandBuffer + 4U, &appletId) ||
             appletId != kAptSoftwareKeyboardApplet) {
@@ -597,6 +624,26 @@ bool NativeA32CtrHostServices::HandleAptLibraryAppletRequest(
         event.Detail = appletId;
         return reply(kAptPrepareToStartLibraryAppletResponse,
                      ":PrepareToStartLibraryApplet:swkbd");
+    case kAptGetAppletInfoRequest: {
+        // Asked until the preloaded or prepared applet is registered and
+        // loaded, which it is at once here.
+        if (!memory.Read32(commandBuffer + 4U, &appletId)) {
+            return false;
+        }
+        const uint32_t present =
+            appletId == mAptApplicationId ||
+                    (mAptLibraryApplet != 0U && appletId == mAptLibraryApplet)
+                ? 1U
+                : 0U;
+        event.Detail = appletId;
+        return reply(kAptGetAppletInfoResponse, ":GetAppletInfo") &&
+               memory.Write32(commandBuffer + 8U, 0U) &&
+               memory.Write32(commandBuffer + 12U, 0U) &&
+               memory.Write32(commandBuffer + 16U, 0U) &&
+               memory.Write32(commandBuffer + 20U, present) &&
+               memory.Write32(commandBuffer + 24U, present) &&
+               memory.Write32(commandBuffer + 28U, 0U);
+    }
     case kAptIsRegisteredRequest: {
         if (!memory.Read32(commandBuffer + 4U, &appletId)) {
             return false;
@@ -669,7 +716,7 @@ bool NativeA32CtrHostServices::HandleAptLibraryAppletRequest(
                 config[offset + index] = static_cast<uint8_t>(value >> (8U * index));
             }
         };
-        std::u16string text = mSoftwareKeyboardText;
+        std::u16string text = mSoftwareKeyboardSource ? mSoftwareKeyboardSource() : mSoftwareKeyboardText;
         const uint16_t maximum = field16(kSoftwareKeyboardMaxTextLengthOffset);
         if (maximum != 0U && text.size() > maximum) {
             text.resize(maximum);
@@ -710,6 +757,11 @@ bool NativeA32CtrHostServices::HandleAptLibraryAppletRequest(
 
 void NativeA32CtrHostServices::SetSoftwareKeyboardText(std::u16string text) {
     mSoftwareKeyboardText = std::move(text);
+    mSoftwareKeyboardSource = nullptr;
+}
+
+void NativeA32CtrHostServices::SetSoftwareKeyboardSource(std::function<std::u16string()> source) {
+    mSoftwareKeyboardSource = std::move(source);
 }
 
 } // namespace Oot3dNativeGame

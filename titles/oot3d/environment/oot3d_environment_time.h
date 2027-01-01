@@ -1,5 +1,6 @@
 #pragma once
 
+#include "oot3d_native_scene_code.h"
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -34,13 +35,14 @@ struct SceneEnvironmentTime {
 // native update can hold the former). envLightMode/override are at
 // PlayState+3190+20/A7. Read-only adapter, also exercised with a fake bus.
 template <class Memory>
-[[nodiscard]] std::optional<SceneEnvironmentTime> CaptureSceneEnvironmentTime(uint32_t play, Memory& memory) {
+[[nodiscard]] std::optional<SceneEnvironmentTime> CaptureSceneEnvironmentTime(uint32_t play, Memory& memory,
+                                                                              const Oot3dSceneCode& code = kOot3dEurSceneCode) {
   if (!play || play > std::numeric_limits<uint32_t>::max() - 0x3237U) return std::nullopt;
   SceneEnvironmentTime result;
   uint8_t mode = 0, settingOverride = 0;
   uint32_t night = 0;
   if (!memory.Read8(play + 0x31B0U, &mode) || !memory.Read8(play + 0x3237U, &settingOverride) ||
-      !memory.Read16(0x00588F00U, &result.Clock) || !memory.Read32(0x00587968U, &night)) return std::nullopt;
+      !memory.Read16(code.EnvironmentClock, &result.Clock) || !memory.Read32(code.SaveContextNight, &night)) return std::nullopt;
   result.TimeDriven = mode == 0 && settingOverride == 0xFF;
   result.Night = night != 0;
   result.Owner = play;

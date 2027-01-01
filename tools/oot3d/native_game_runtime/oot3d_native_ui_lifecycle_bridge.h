@@ -114,6 +114,9 @@ public:
   void
   SetTopScreenInputFrame(const TopScreenExtendedInputFrame &input) noexcept;
   void SetTopScreenConfig(const TopScreenUiConfig &config) noexcept;
+  // A title that keeps its pages on the lower screen: BuildTopScreenPresentation
+  // composes the gameplay HUD and nothing of the pause and file-select pages.
+  void SetTopScreenHudOnly(bool hudOnly) noexcept { mTopScreenHudOnly = hudOnly; }
   void SetTopScreenItemsShortcutSource(TopScreenWideItemsRuntime *source) noexcept {
     mTopScreenItemsShortcuts = source;
     mTopScreenDpadPickerCursor = {};
@@ -233,6 +236,7 @@ private:
   bool mVersionChoiceRevealRequired = false;
   bool mVersionChoiceRevealed = false;
   TopScreenUiConfig mTopScreenConfig;
+  bool mTopScreenHudOnly = false;
 };
 
 } // namespace Oot3dNativeGame

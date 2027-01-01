@@ -3,6 +3,7 @@
 #include "oot3d_top_screen_config.h"
 #include "oot3d_top_screen_controls.h"
 #include "oot3d_control_settings_widgets.h"
+#include "triaevum_title_presentation.h"
 #include <imgui.h>
 #include <array>
 
@@ -33,18 +34,28 @@ inline void CopyTopScreenControlSettings(const TopScreenUiConfig& source, TopScr
     target.TouchLayout = source.TouchLayout;
 }
 
-// SingleScreen 3.0 gameplay options.
-inline bool DrawTopScreenGameplay(TopScreenUiConfig& config) {
-    bool changed = ImGui::Checkbox("Quick put away", &config.QuickPutAway);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Items can be put away immediately instead of after one second.");
-    changed |= ImGui::Checkbox("Landing roll", &config.LandingRollFix);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Roll when holding forward after a fall, as on the N64.");
-    changed |= ImGui::Checkbox("Roll dash", &config.RollDash);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hold the action button after a roll to dash.");
-    changed |= ImGui::Checkbox("Aiming reticle", &config.AimingReticle);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Show a reticle while aiming the bow or slingshot.");
-    changed |= ImGui::Checkbox("3D rain", &config.Rain3d);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Rain falls in the world around the camera and stops at roofs.");
+inline constexpr TitleGameplayOptionSet kTopScreenGameplayOptions{
+    .QuickPutAway = true, .LandingRoll = true, .RollDash = true, .AimingReticle = true, .Rain3d = true};
+
+// SingleScreen 3.0 gameplay options: those the title has.
+inline bool DrawTopScreenGameplay(TopScreenUiConfig& config,
+                                  const TitleGameplayOptionSet& offered = kTopScreenGameplayOptions) {
+    bool changed = false;
+    const auto option = [&changed](bool shown, const char* label, bool& value, const char* help) {
+        if (!shown) return;
+        changed |= ImGui::Checkbox(label, &value);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", help);
+    };
+    option(offered.QuickPutAway, "Quick put away", config.QuickPutAway,
+           "Items can be put away immediately instead of after one second.");
+    option(offered.LandingRoll, "Landing roll", config.LandingRollFix,
+           "Roll when holding forward after a fall, as on the N64.");
+    option(offered.RollDash, "Roll dash", config.RollDash, "Hold the action button after a roll to dash.");
+    option(offered.AimingReticle, "Aiming reticle", config.AimingReticle,
+           "Show a reticle while aiming the bow or slingshot.");
+    option(offered.Rain3d, "3D rain", config.Rain3d,
+           "Rain falls in the world around the camera and stops at roofs.");
+    if (!offered.Rain3d) return changed;
     int density = config.Rain3dDensityPercent;
     if (ControlWidgets::SliderInt("Rain density", &density, kTopScreenRainDensityMinimum,
                                   kTopScreenRainDensityMaximum, "%d%%")) {
@@ -96,7 +107,8 @@ inline bool DrawTopScreenStickAiming(TopScreenUiConfig& config) {
     return changed;
 }
 
-inline bool DrawTopScreenActionBindings(TopScreenUiConfig& config) {
+// `itemsExit`: whether B in Items can go on to the Save screen.
+inline bool DrawTopScreenActionBindings(TopScreenUiConfig& config, bool itemsExit = true) {
     constexpr const char* labels[]{"None", "View", "Ocarina", "Iron Boots", "Hover Boots",
         "Item ZR", "Item ZL", "Sword toggle", "All boots", "Minimap toggle", "Boomerang",
         "Slingshot", "Tunic toggle", "Shield toggle"};
@@ -122,7 +134,7 @@ inline bool DrawTopScreenActionBindings(TopScreenUiConfig& config) {
         config.SelectAction = static_cast<TopScreenSelectAction>(select);
         changed = true;
     }
-    changed |= ImGui::Checkbox("B exits Items to Save screen", &config.ExitItemsToSaveScreen);
+    if (itemsExit) changed |= ImGui::Checkbox("B exits Items to Save screen", &config.ExitItemsToSaveScreen);
     return changed;
 }
 

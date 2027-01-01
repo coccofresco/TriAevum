@@ -165,6 +165,15 @@ void TestReadSample() {
   bus.Set<uint32_t>(kOot3dRumbleSaveContext + kOot3dRumbleSaveGameMode, 0U);
   bus.Set<uint16_t>(player + kOot3dRumbleActorId, 0x10U);
   Expect(!ReadOot3dRumbleSample(bus, play, &sample), "another actor read as the Player");
+  // The same game with its save context elsewhere (OoT3D KOR): that one alone
+  // is read.
+  constexpr uint32_t saveContext = 0x00595FD0U;
+  bus.Set<uint16_t>(player + kOot3dRumbleActorId, 0U);
+  bus.Set<uint32_t>(kOot3dRumbleSaveContext + kOot3dRumbleSaveGameMode, 2U);
+  bus.Set<uint32_t>(saveContext + kOot3dRumbleSaveGameMode, 0U);
+  bus.Set<uint16_t>(saveContext + kOot3dRumbleSaveHealth, 32U);
+  Expect(ReadOot3dRumbleSample(bus, play, &sample, saveContext) && sample.Health == 32 && sample.Scene == 0x55,
+         "another save context");
 }
 
 } // namespace

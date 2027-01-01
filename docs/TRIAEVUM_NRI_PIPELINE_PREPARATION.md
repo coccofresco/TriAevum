@@ -89,7 +89,8 @@ drawable; only the recording backend consumes it.
   (`TitleSession::PipelineCacheNamespace`,
   `fast/renderer3ds/title_shader_preparation.h`). OoT3D keeps
   `nri_pipeline_cache.bin` and `pipeline_cache.bin`, the files Forge and
-  `pipeline_prepare` write; MM3D uses `nri_pipeline_cache.mm3d.bin` and
+  `pipeline_prepare` write, and so does its Korean card, which draws with the
+  same programs; MM3D uses `nri_pipeline_cache.mm3d.bin` and
   `pipeline_cache.mm3d.bin`, a generic title `*.generic.bin`. A title never
   loads another title's pipelines nor replaces them, and its own pipelines
   persist for its next launch. A title without prepared shaders

@@ -46,6 +46,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--inventory", type=Path,
         default=UPSTREAM / "analysis/codebin_function_inventory.csv")
     parser.add_argument("--supplemental-entries", type=Path, default=SUPPLEMENTAL_ENTRIES)
+    parser.add_argument("--inline-argument-calls", type=Path,
+                        help="title fact JSON (a32_inline_argument_calls_v1)")
     parser.add_argument(
         "--boundary-audit", type=Path,
         default=UPSTREAM / "analysis/codebin_callable_boundary_residue_audit_166.csv")
@@ -84,6 +86,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--output",
         str(args.output),
     ]
+    if args.inline_argument_calls:
+        arguments += ["--inline-argument-calls", str(args.inline_argument_calls)]
     if args.include_instructions:
         arguments.append("--include-instructions")
     if args.force:

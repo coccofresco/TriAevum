@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace Oot3dNativeGame {
 
@@ -32,9 +33,38 @@ struct TopScreenRainAdapterStats {
   std::uint8_t LastCount = 0;
 };
 
+// Where a compilation of the game has the weather draw and what it calls;
+// EUR's by default.
+struct TopScreenRainCode {
+  // Gameplay_Draw's block that calls the weather draw (with the view, and a
+  // word its frame holds at WeatherStack), that draw, and its return.
+  std::uint32_t WeatherBlock = 0x002E2CC0U;
+  std::uint32_t WeatherReturn = kTopScreenRainWeatherReturn;
+  std::uint32_t WeatherDraw = 0x00463544U;
+  std::uint32_t WeatherStack = 0x1ECU;
+  // Native model-instance enqueue, called from the streak and splash loops.
+  std::uint32_t Enqueue = 0x00371F1CU;
+  std::uint32_t StreakReturn = 0x004638C8U;
+  std::uint32_t SplashReturn = 0x00463CB4U;
+  // The splash loop's precondition block (player Y < eye Y) and the register
+  // it has the view in.
+  std::uint32_t SplashGate = 0x00463ADCU;
+  std::uint32_t SplashLoop = 0x00463AF0U;
+  std::uint32_t SplashSkip = 0x00463CDCU;
+  std::uint8_t SplashViewRegister = 4U;
+  // The floor under a point: r0 the collision, r1 the polygon found, then
+  // where the actor it belongs to goes, for the one that says it, and the
+  // point. The water at an X and Z.
+  std::uint32_t FloorQuery = 0x00358410U;
+  bool FloorQueryFindsActor = true;
+  std::uint32_t WaterQuery = 0x0035E8A0U;
+  std::uint32_t AgeWord = 0x00587958U + 4U;
+};
+
 class TopScreenRainAdapter final {
 public:
-  explicit TopScreenRainAdapter(NativeA32Memory &memory) : mMemory(memory) {}
+  explicit TopScreenRainAdapter(NativeA32Memory &memory, const TopScreenRainCode &code = {})
+      : mMemory(memory), mCode(code) {}
 
   // Latched at the next native weather draw; a draw in progress keeps the
   // configuration it started with.
@@ -42,6 +72,8 @@ public:
   static std::span<const std::uint32_t> HookPcs() noexcept;
   static std::span<const std::uint32_t> ResumePcs() noexcept;
   static std::span<const std::uint32_t> NativeCallPcs() noexcept;
+  // The hooks of another compilation.
+  static std::vector<std::uint32_t> HookPcs(const TopScreenRainCode &code);
   // Off/100% observes nothing. The enqueue and splash-gate hooks are only
   // observed inside an intercepted weather draw.
   [[nodiscard]] bool ShouldObserve(std::uint32_t pc) const noexcept;
@@ -90,6 +122,7 @@ private:
   void WriteFloat(std::uint32_t address, float value);
 
   NativeA32Memory &mMemory;
+  TopScreenRainCode mCode;
   TopScreenRainConfig mPendingConfig;
   TopScreenRainRuntime mRuntime;
   std::uint32_t mEdgeRandom = 0x2545F491U;

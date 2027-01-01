@@ -42,9 +42,10 @@ using Oot3dRumbleEventKind = ThreeDsRecomp::Input::GameplayRumbleEventKind;
 using Oot3dRumbleEvent = ThreeDsRecomp::Input::GameplayRumbleEvent;
 
 // Reads one sample; Gameplay stays false when a read fails or the game is
-// not in normal gameplay with a player.
+// not in normal gameplay with a player. `saveContext`: where the executable
+// has it (EUR's by default); its fields and the actors' are the game's own.
 bool ReadOot3dRumbleSample(oot3d::recomp::a32::MemoryBus &memory, uint32_t playState,
-                           Oot3dRumbleSample *sample);
+                           Oot3dRumbleSample *sample, uint32_t saveContext = kOot3dRumbleSaveContext);
 
 // Turns consecutive samples into events. The first sample, and any change of
 // PlayState, scene or Player actor, only sets the baseline, so loading a file
